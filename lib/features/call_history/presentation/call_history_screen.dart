@@ -55,10 +55,10 @@ class _CallHistoryScreenState extends ConsumerState<CallHistoryScreen> {
               child: Column(
                 children: [
                   TextField(
-                    decoration: InputDecoration(
+                    decoration: const InputDecoration(
                       hintText: 'Search by caller name or number...',
-                      prefixIcon: const Icon(Icons.search_rounded),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      prefixIcon: Icon(Icons.search_rounded),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     ),
                     onChanged: (val) => setState(() => _searchQuery = val.trim()),
                   ),
@@ -140,9 +140,11 @@ class _CallHistoryScreenState extends ConsumerState<CallHistoryScreen> {
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: isAi ? AppTheme.primaryBlue.withOpacity(0.15) : AppTheme.surfaceLight,
+                color: isAi ? AppTheme.primaryBlue.withValues(alpha: 0.15) : AppTheme.surfaceLight,
                 shape: BoxShape.circle,
-                border: Border.all(color: isAi ? AppTheme.primaryBlue.withOpacity(0.4) : AppTheme.border),
+                border: Border.all(
+                  color: isAi ? AppTheme.primaryBlue.withValues(alpha: 0.4) : AppTheme.border,
+                ),
               ),
               child: Icon(
                 isAi ? Icons.smart_toy_rounded : Icons.phone_missed_rounded,

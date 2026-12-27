@@ -8,6 +8,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../shared/widgets/custom_button.dart';
 import '../../../shared/widgets/glass_card.dart';
 import '../../../shared/widgets/status_badge.dart';
+import '../../call_management/data/call_session_controller.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -67,7 +68,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       await storage.deleteGeminiApiKey();
       ref.invalidate(geminiApiKeyProvider);
     }
-    setState(() => _isSavingKey = false);
+    if (mounted) {
+      setState(() => _isSavingKey = false);
+    }
   }
 
   void _clearAllData() async {
@@ -92,8 +95,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (confirmed == true && mounted) {
       final db = ref.read(databaseProvider);
       final storage = ref.read(secureStorageServiceProvider);
+      await ref.read(activeCallSessionProvider.notifier).endCurrentCall();
       await db.clearAllData();
       await storage.clearAllUserData();
+      await ref.read(assistantSettingsProvider.notifier).reloadFromStorage();
+      ref.invalidate(geminiApiKeyProvider);
+      _apiKeyController.clear();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('All data has been wiped.')),
@@ -140,7 +147,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           },
                           style: OutlinedButton.styleFrom(
                             backgroundColor: settings.aiMode == AppConstants.modeCloud
-                                ? AppTheme.primaryBlue.withOpacity(0.2)
+                                ? AppTheme.primaryBlue.withValues(alpha: 0.2)
                                 : Colors.transparent,
                             side: BorderSide(
                               color: settings.aiMode == AppConstants.modeCloud
@@ -159,7 +166,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           },
                           style: OutlinedButton.styleFrom(
                             backgroundColor: settings.aiMode == AppConstants.modeLocal
-                                ? AppTheme.accentEmerald.withOpacity(0.2)
+                                ? AppTheme.accentEmerald.withValues(alpha: 0.2)
                                 : Colors.transparent,
                             side: BorderSide(
                               color: settings.aiMode == AppConstants.modeLocal
@@ -223,7 +230,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
-                    value: settings.language,
+                    key: ValueKey(settings.language),
+                    initialValue: const [
+                      AppConstants.langAuto,
+                      AppConstants.langHindi,
+                      AppConstants.langEnglish,
+                      AppConstants.langHinglish,
+                    ].contains(settings.language)
+                        ? settings.language
+                        : AppConstants.langAuto,
                     decoration: const InputDecoration(
                       contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     ),
@@ -329,7 +344,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
             GlassCard(
               padding: const EdgeInsets.all(16),
-              borderColor: AppTheme.accentRose.withOpacity(0.3),
+              borderColor: AppTheme.accentRose.withValues(alpha: 0.3),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

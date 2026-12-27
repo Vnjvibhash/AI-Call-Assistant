@@ -31,7 +31,7 @@ final speechServiceProvider = Provider<SpeechService>((ref) {
   return service;
 });
 
-// 2. Gemini AI Service (updates when API key changes)
+// 2. Gemini AI Service (updates when API key or model changes)
 final geminiApiKeyProvider = FutureProvider<String?>((ref) async {
   final storage = ref.watch(secureStorageServiceProvider);
   return await storage.getGeminiApiKey();
@@ -40,7 +40,8 @@ final geminiApiKeyProvider = FutureProvider<String?>((ref) async {
 final geminiAiServiceProvider = Provider<GeminiAiService>((ref) {
   final apiKeyAsync = ref.watch(geminiApiKeyProvider);
   final apiKey = apiKeyAsync.valueOrNull;
-  return GeminiAiService(apiKey: apiKey);
+  final modelName = ref.watch(assistantSettingsProvider.select((s) => s.geminiModel));
+  return GeminiAiService(apiKey: apiKey, modelName: modelName);
 });
 
 // 3. Assistant Settings State
@@ -51,6 +52,9 @@ class AssistantSettingsState {
   final String ownerName;
   final String phoneCarrier;
   final String forwardingNumber;
+  final bool blockSpamEnabled;
+  final double autoAnswerDelaySeconds;
+  final String geminiModel;
 
   AssistantSettingsState({
     required this.isEnabled,
@@ -59,6 +63,9 @@ class AssistantSettingsState {
     required this.ownerName,
     required this.phoneCarrier,
     required this.forwardingNumber,
+    required this.blockSpamEnabled,
+    required this.autoAnswerDelaySeconds,
+    required this.geminiModel,
   });
 
   AssistantSettingsState copyWith({
@@ -68,6 +75,9 @@ class AssistantSettingsState {
     String? ownerName,
     String? phoneCarrier,
     String? forwardingNumber,
+    bool? blockSpamEnabled,
+    double? autoAnswerDelaySeconds,
+    String? geminiModel,
   }) {
     return AssistantSettingsState(
       isEnabled: isEnabled ?? this.isEnabled,
@@ -76,6 +86,9 @@ class AssistantSettingsState {
       ownerName: ownerName ?? this.ownerName,
       phoneCarrier: phoneCarrier ?? this.phoneCarrier,
       forwardingNumber: forwardingNumber ?? this.forwardingNumber,
+      blockSpamEnabled: blockSpamEnabled ?? this.blockSpamEnabled,
+      autoAnswerDelaySeconds: autoAnswerDelaySeconds ?? this.autoAnswerDelaySeconds,
+      geminiModel: geminiModel ?? this.geminiModel,
     );
   }
 }
@@ -85,16 +98,32 @@ class AssistantSettingsNotifier extends StateNotifier<AssistantSettingsState> {
   final TelecomBridgeService _telecom;
 
   AssistantSettingsNotifier(this._storage, this._telecom)
-      : super(
-          AssistantSettingsState(
-            isEnabled: _storage.isAssistantEnabled(),
-            aiMode: _storage.getAiMode(),
-            language: _storage.getPreferredLanguage(),
-            ownerName: _storage.getUserDisplayName(),
-            phoneCarrier: _storage.getPhoneCarrier(),
-            forwardingNumber: _storage.getCallForwardingNumber(),
-          ),
-        );
+      : super(_readFromStorage(_storage));
+
+  static AssistantSettingsState _readFromStorage(SecureStorageService storage) {
+    return AssistantSettingsState(
+      isEnabled: storage.isAssistantEnabled(),
+      aiMode: storage.getAiMode(),
+      language: storage.getPreferredLanguage(),
+      ownerName: storage.getUserDisplayName(),
+      phoneCarrier: storage.getPhoneCarrier(),
+      forwardingNumber: storage.getCallForwardingNumber(),
+      blockSpamEnabled: storage.isBlockSpamEnabled(),
+      autoAnswerDelaySeconds: storage.getAutoAnswerDelaySeconds(),
+      geminiModel: storage.getGeminiModel(),
+    );
+  }
+
+  Future<void> reloadFromStorage() async {
+    state = _readFromStorage(_storage);
+    await _telecom.setCallScreeningConfig(
+      blockSpamEnabled: state.blockSpamEnabled,
+      autoSilenceUnknown: false,
+    );
+    if (!state.isEnabled) {
+      await _telecom.stopCallMonitorService();
+    }
+  }
 
   Future<void> toggleAssistant(bool enabled) async {
     state = state.copyWith(isEnabled: enabled);
@@ -129,6 +158,25 @@ class AssistantSettingsNotifier extends StateNotifier<AssistantSettingsState> {
   Future<void> setForwardingNumber(String number) async {
     state = state.copyWith(forwardingNumber: number);
     await _storage.setCallForwardingNumber(number);
+  }
+
+  Future<void> setBlockSpamEnabled(bool enabled) async {
+    state = state.copyWith(blockSpamEnabled: enabled);
+    await _storage.setBlockSpamEnabled(enabled);
+    await _telecom.setCallScreeningConfig(
+      blockSpamEnabled: enabled,
+      autoSilenceUnknown: false,
+    );
+  }
+
+  Future<void> setAutoAnswerDelaySeconds(double seconds) async {
+    state = state.copyWith(autoAnswerDelaySeconds: seconds);
+    await _storage.setAutoAnswerDelaySeconds(seconds);
+  }
+
+  Future<void> setGeminiModel(String model) async {
+    state = state.copyWith(geminiModel: model);
+    await _storage.setGeminiModel(model);
   }
 }
 

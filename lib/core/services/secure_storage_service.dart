@@ -55,14 +55,18 @@ class SecureStorageService {
   }
 
   String getGreetingMessage(String language) {
+    final ownerName = getUserDisplayName();
     switch (language) {
       case AppConstants.langHindi:
-        return _prefs.getString('greeting_hi') ?? AppConstants.defaultHindiGreeting;
+        return _prefs.getString('greeting_hi') ??
+            AppConstants.defaultGreetingFor(AppConstants.langHindi, ownerName);
       case AppConstants.langHinglish:
-        return _prefs.getString('greeting_hinglish') ?? AppConstants.defaultHinglishGreeting;
+        return _prefs.getString('greeting_hinglish') ??
+            AppConstants.defaultGreetingFor(AppConstants.langHinglish, ownerName);
       case AppConstants.langEnglish:
       default:
-        return _prefs.getString('greeting_en') ?? AppConstants.defaultEnglishGreeting;
+        return _prefs.getString('greeting_en') ??
+            AppConstants.defaultGreetingFor(AppConstants.langEnglish, ownerName);
     }
   }
 
@@ -111,6 +115,30 @@ class SecureStorageService {
 
   Future<void> setHasCompletedOnboarding(bool completed) async {
     await _prefs.setBool(AppConstants.keyHasCompletedOnboarding, completed);
+  }
+
+  bool isBlockSpamEnabled() {
+    return _prefs.getBool(AppConstants.keyBlockSpamEnabled) ?? true;
+  }
+
+  Future<void> setBlockSpamEnabled(bool enabled) async {
+    await _prefs.setBool(AppConstants.keyBlockSpamEnabled, enabled);
+  }
+
+  double getAutoAnswerDelaySeconds() {
+    return _prefs.getDouble(AppConstants.keyAutoAnswerDelaySeconds) ?? 2.0;
+  }
+
+  Future<void> setAutoAnswerDelaySeconds(double seconds) async {
+    await _prefs.setDouble(AppConstants.keyAutoAnswerDelaySeconds, seconds);
+  }
+
+  String getGeminiModel() {
+    return _prefs.getString(AppConstants.keyGeminiModel) ?? AppConstants.defaultGeminiModel;
+  }
+
+  Future<void> setGeminiModel(String model) async {
+    await _prefs.setString(AppConstants.keyGeminiModel, model);
   }
 
   // Clear all data for user privacy

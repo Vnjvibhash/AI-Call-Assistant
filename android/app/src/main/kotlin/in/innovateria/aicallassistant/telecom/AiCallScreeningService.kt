@@ -3,7 +3,9 @@ package `in`.innovateria.aicallassistant.telecom
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallScreeningService
+import android.telecom.Connection
 import android.util.Log
+import java.util.UUID
 
 /**
  * Android CallScreeningService implementation.
@@ -26,15 +28,17 @@ class AiCallScreeningService : CallScreeningService() {
 
     companion object {
         private const val TAG = "AiCallScreeningService"
+        @Volatile
         var blockSpamEnabled: Boolean = true
+        @Volatile
         var autoSilenceUnknown: Boolean = false
     }
 
     override fun onScreenCall(callDetails: Call.Details) {
         val handle = callDetails.handle
-        val phoneNumber = handle?.schemeSpecificPart ?: "Unknown"
-        val callerName = callDetails.callerDisplayName ?: "Unknown Caller"
-        val callId = "screen_${System.currentTimeMillis()}"
+        val phoneNumber = handle?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: "Unknown"
+        val callerName = resolveCallerName(callDetails)
+        val callId = "screen_${UUID.randomUUID()}"
 
         Log.i(TAG, "onScreenCall intercepted: number=$phoneNumber, name=$callerName")
 
@@ -48,12 +52,24 @@ class AiCallScreeningService : CallScreeningService() {
 
         val responseBuilder = CallResponse.Builder()
 
-        // Check if call should be silenced or disallowed
         if (autoSilenceUnknown && phoneNumber == "Unknown") {
             responseBuilder.setSilenceCall(true)
             Log.d(TAG, "Silencing unknown incoming call")
+        } else if (blockSpamEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (callDetails.callerNumberVerificationStatus == Connection.VERIFICATION_STATUS_FAILED) {
+                responseBuilder.setSilenceCall(true)
+                Log.d(TAG, "Silencing call with failed caller verification")
+            }
         }
 
         respondToCall(callDetails, responseBuilder.build())
+    }
+
+    private fun resolveCallerName(details: Call.Details): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val contactName = details.contactDisplayName?.takeIf { it.isNotBlank() }
+            if (contactName != null) return contactName
+        }
+        return details.callerDisplayName?.takeIf { it.isNotBlank() } ?: "Unknown Caller"
     }
 }

@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/date_formatter.dart';
 
@@ -33,15 +34,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _isProcessing = false;
 
-  final List<ChatMessageItem> _messages = [
-    ChatMessageItem(
-      id: 'init_1',
-      text:
-          "Hello Vivek! I am your AI Phone Assistant. Ask me anything about your incoming calls, pending callbacks, or urgent messages.",
-      isUser: false,
-      timestamp: DateTime.now(),
-    ),
-  ];
+  final List<ChatMessageItem> _messages = [];
 
   final List<String> _suggestedPrompts = [
     "Who called me today?",
@@ -49,6 +42,28 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     "Who requested a callback?",
     "Show me urgent calls",
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    final ownerName = ref.read(assistantSettingsProvider).ownerName;
+    _messages.add(
+      ChatMessageItem(
+        id: 'init_1',
+        text:
+            "Hello $ownerName! I am your AI Phone Assistant. Ask me anything about your incoming calls, pending callbacks, or urgent messages.",
+        isUser: false,
+        timestamp: DateTime.now(),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _inputController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   void _sendMessage(String query) async {
     if (query.trim().isEmpty || _isProcessing) return;
@@ -70,23 +85,22 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final db = ref.read(databaseProvider);
     final aiService = ref.read(geminiAiServiceProvider);
     final settings = ref.read(assistantSettingsProvider);
+    final useCloud = settings.aiMode == AppConstants.modeCloud;
 
     // Fetch context from database
     final calls = await db.getRecentCalls(limit: 15);
-    final List<CallSummary> summaries = [];
-    for (final c in calls) {
-      final s = await db.getSummaryForCall(c.id);
-      if (s != null) summaries.add(s);
-    }
+    final summaryMap = await db.getSummariesMapForCallIds(calls.map((c) => c.id).toList());
+    final List<CallSummary> summaries = summaryMap.values.toList();
     final reminders = await db.getAllReminders();
 
-    // Generate AI response
+    // Generate AI response respecting Local vs Cloud mode
     final responseText = await aiService.queryCallHistory(
       userQuery: query,
       calls: calls,
       summaries: summaries,
       reminders: reminders,
       ownerName: settings.ownerName,
+      useCloud: useCloud,
     );
 
     final aiMsg = ChatMessageItem(
@@ -127,7 +141,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
             Container(
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
-                color: AppTheme.primaryBlue.withOpacity(0.2),
+                color: AppTheme.primaryBlue.withValues(alpha: 0.2),
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.auto_awesome_rounded, color: AppTheme.primaryBlue, size: 18),

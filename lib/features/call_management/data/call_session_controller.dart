@@ -3,9 +3,9 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../app/providers.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/telecom_constants.dart';
 import '../../../core/database/app_database.dart';
-import '../../../core/services/gemini_ai_service.dart';
 import '../../../core/services/speech_service.dart';
 import '../../../core/services/telecom_bridge_service.dart';
 import '../../../core/services/tts_service.dart';
@@ -14,23 +14,53 @@ import '../domain/call_session_model.dart';
 class CallSessionController extends StateNotifier<CallSessionModel?> {
   final Ref _ref;
   final TelecomBridgeService _telecom;
-  final GeminiAiService _ai;
   final TextToSpeechService _tts;
   final SpeechService _speech;
   final AppDatabase _db;
 
-  StreamSubscription? _telecomSub;
+  StreamSubscription<Map<String, dynamic>>? _telecomSub;
+  StreamSubscription<bool>? _speechStateSub;
+  Timer? _autoAnswerTimer;
   Timer? _durationTimer;
   Timer? _streamingTimer;
+  Timer? _streamingCommitTimer;
+  Timer? _hangupTimer;
+  Timer? _listenResumeTimer;
+  Timer? _dismissTimer;
+  bool _isDisposed = false;
+  bool _isEndingCall = false;
   final _uuid = const Uuid();
 
-  CallSessionController(this._ref, this._telecom, this._ai, this._tts, this._speech, this._db)
-      : super(null) {
+  CallSessionController(
+    this._ref,
+    this._telecom,
+    this._tts,
+    this._speech,
+    this._db,
+  ) : super(null) {
     _listenToNativeEvents();
+    _listenToSpeechState();
+  }
+
+  void _listenToSpeechState() {
+    _speechStateSub = _speech.onListeningStateChanged.listen((isListening) {
+      if (_isDisposed || state == null) return;
+      if (!isListening &&
+          state!.isListeningToCaller &&
+          !(_streamingTimer?.isActive ?? false) &&
+          !(_streamingCommitTimer?.isActive ?? false)) {
+        final pendingWords = state!.currentSpokenWords.trim();
+        state = state!.copyWith(isListeningToCaller: false, currentSpokenWords: '');
+        if (pendingWords.isNotEmpty) {
+          _processCallerSpeech(pendingWords);
+        }
+      }
+    });
   }
 
   void _listenToNativeEvents() {
     _telecomSub = _telecom.callEvents.listen((event) {
+      if (_isDisposed) return;
       final type = event['type'] as String?;
       final data = Map<String, dynamic>.from(event['data'] ?? {});
 
@@ -51,11 +81,28 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
           onCallConnected();
         }
       } else if (type == TelecomConstants.eventCallEnded) {
-        if (state != null) {
+        if (state != null && !_isEndingCall) {
           endCurrentCall();
         }
       }
     });
+  }
+
+  void _cancelTimers() {
+    _autoAnswerTimer?.cancel();
+    _autoAnswerTimer = null;
+    _durationTimer?.cancel();
+    _durationTimer = null;
+    _streamingTimer?.cancel();
+    _streamingTimer = null;
+    _streamingCommitTimer?.cancel();
+    _streamingCommitTimer = null;
+    _hangupTimer?.cancel();
+    _hangupTimer = null;
+    _listenResumeTimer?.cancel();
+    _listenResumeTimer = null;
+    _dismissTimer?.cancel();
+    _dismissTimer = null;
   }
 
   /// Start incoming call session
@@ -66,7 +113,31 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
     bool isScreened = false,
     bool autoAnswer = true,
   }) {
+    if (_isDisposed) return;
     final settings = _ref.read(assistantSettingsProvider);
+
+    // Avoid clobbering an active conversation with a background screening ping.
+    if (state != null && state!.callState == TelecomConstants.stateActive && isScreened) {
+      return;
+    }
+
+    // Upgrade screened ringing state when InCallService attaches the authoritative callId.
+    if (state != null &&
+        state!.callState == TelecomConstants.stateRinging &&
+        state!.isScreened &&
+        state!.phoneNumber == phoneNumber) {
+      if (isScreened) return;
+      state = state!.copyWith(
+        callId: callId,
+        callerName: callerName == 'Unknown Caller' ? state!.callerName : callerName,
+        isScreened: false,
+      );
+      _scheduleAutoAnswer(settings, autoAnswer);
+      return;
+    }
+
+    _cancelTimers();
+    _isEndingCall = false;
 
     state = CallSessionModel(
       callId: callId,
@@ -79,29 +150,42 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
       segments: [],
     );
 
-    // If assistant is enabled and auto-answer is desired, answer after short ring
-    if (settings.isEnabled && autoAnswer) {
-      Timer(const Duration(milliseconds: 1500), () {
-        if (state != null && state!.callState == TelecomConstants.stateRinging) {
-          answerWithAi();
-        }
-      });
+    // Only auto-answer authoritative InCallService / Simulator sessions (not screening-only).
+    if (!isScreened) {
+      _scheduleAutoAnswer(settings, autoAnswer);
     }
+  }
+
+  void _scheduleAutoAnswer(AssistantSettingsState settings, bool autoAnswer) {
+    _autoAnswerTimer?.cancel();
+    if (!settings.isEnabled || !autoAnswer) return;
+
+    final delayMs = (settings.autoAnswerDelaySeconds * 1000).round().clamp(500, 10000);
+    _autoAnswerTimer = Timer(Duration(milliseconds: delayMs), () {
+      if (_isDisposed || state == null) return;
+      if (state!.callState == TelecomConstants.stateRinging) {
+        answerWithAi();
+      }
+    });
   }
 
   /// Answer incoming call via AI
   Future<void> answerWithAi() async {
-    if (state == null) return;
+    if (_isDisposed || state == null) return;
 
-    // Answer native call via Telecom bridge
+    // Answer native call via Telecom bridge (no-op for simulator IDs)
     await _telecom.answerCall(callId: state!.callId);
 
-    onCallConnected();
+    if (_isDisposed || state == null) return;
+    if (state!.callState != TelecomConstants.stateActive) {
+      onCallConnected();
+    }
   }
 
   /// When call is picked up
   void onCallConnected() {
-    if (state == null) return;
+    if (_isDisposed || state == null) return;
+    _autoAnswerTimer?.cancel();
 
     state = state!.copyWith(
       callState: TelecomConstants.stateActive,
@@ -112,9 +196,11 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
     // Start in-call duration counter
     _durationTimer?.cancel();
     _durationTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (state != null) {
-        state = state!.copyWith(durationSeconds: state!.durationSeconds + 1);
+      if (_isDisposed || state == null || state!.callState != TelecomConstants.stateActive) {
+        timer.cancel();
+        return;
       }
+      state = state!.copyWith(durationSeconds: state!.durationSeconds + 1);
     });
 
     // Deliver AI Greeting
@@ -122,7 +208,7 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
   }
 
   Future<void> _speakAiGreeting() async {
-    if (state == null) return;
+    if (_isDisposed || state == null) return;
     final settings = _ref.read(assistantSettingsProvider);
     final storage = _ref.read(secureStorageServiceProvider);
 
@@ -133,12 +219,14 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
     state = state!.copyWith(isAiThinking: false, isAiSpeaking: true);
 
-    // Speak aloud using TTS
+    // Speak aloud using TTS (awaits completion before opening mic)
     await _tts.speak(greeting, lang);
 
-    if (state != null) {
-      state = state!.copyWith(isAiSpeaking: false);
+    if (_isDisposed || state == null || state!.callState != TelecomConstants.stateActive) {
+      return;
     }
+
+    state = state!.copyWith(isAiSpeaking: false);
 
     // After greeting completes, listen for caller's reply
     startListeningToCaller();
@@ -146,9 +234,10 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
   /// Start recording/listening to caller's microphone speech
   void startListeningToCaller() {
-    if (state == null || state!.callState != TelecomConstants.stateActive) return;
+    if (_isDisposed || state == null || state!.callState != TelecomConstants.stateActive) return;
 
     _streamingTimer?.cancel();
+    _streamingCommitTimer?.cancel();
     state = state!.copyWith(
       isListeningToCaller: true,
       currentSpokenWords: '',
@@ -161,7 +250,9 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
     _speech.startListening(
       languageCode: settings.language,
       onResult: (words, isFinal) {
-        if (state == null) return;
+        if (_isDisposed || state == null || state!.callState != TelecomConstants.stateActive) {
+          return;
+        }
         state = state!.copyWith(currentSpokenWords: words);
 
         if (isFinal && words.trim().isNotEmpty) {
@@ -175,7 +266,7 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
   /// Manually commit collected words if speech recognition ends
   void stopListeningAndCommit() {
-    if (state == null) return;
+    if (_isDisposed || state == null) return;
     _speech.stopListening();
     final words = state!.currentSpokenWords.trim();
     state = state!.copyWith(isListeningToCaller: false, currentSpokenWords: '');
@@ -186,7 +277,7 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
   /// Toggle caller microphone input
   Future<void> toggleCallerMic() async {
-    if (state == null) return;
+    if (_isDisposed || state == null) return;
     if (state!.isListeningToCaller) {
       stopListeningAndCommit();
     } else {
@@ -196,9 +287,13 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
   /// Process caller's speech through AI service
   Future<void> _processCallerSpeech(String speech) async {
-    if (state == null) return;
+    if (_isDisposed || state == null || state!.callState != TelecomConstants.stateActive) {
+      return;
+    }
 
     final settings = _ref.read(assistantSettingsProvider);
+    final ai = _ref.read(geminiAiServiceProvider);
+    final useCloud = settings.aiMode == AppConstants.modeCloud;
 
     // Add caller's segment to transcript
     _addSegment(speaker: 'caller', text: speech, language: settings.language);
@@ -211,15 +306,18 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
     final history = state!.segments.map((s) => {'speaker': s.speaker, 'text': s.text}).toList();
 
-    // Call Gemini AI or Local Engine
-    final response = await _ai.generateCallTurn(
+    // Call Gemini AI or Local Engine strictly respecting aiMode
+    final response = await ai.generateCallTurn(
       userSpeech: speech,
       history: history,
       ownerName: settings.ownerName,
       preferredLanguage: settings.language,
+      useCloud: useCloud,
     );
 
-    if (state == null) return;
+    if (_isDisposed || state == null || state!.callState != TelecomConstants.stateActive) {
+      return;
+    }
 
     _addSegment(
       speaker: 'ai',
@@ -229,30 +327,38 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
     state = state!.copyWith(isAiThinking: false, isAiSpeaking: true);
 
-    // Speak response
+    // Speak response (awaits completion)
     await _tts.speak(response.text, response.detectedLanguage);
 
-    if (state != null) {
-      state = state!.copyWith(isAiSpeaking: false);
+    if (_isDisposed || state == null || state!.callState != TelecomConstants.stateActive) {
+      return;
     }
 
+    state = state!.copyWith(isAiSpeaking: false);
+
     if (response.shouldHangup) {
-      Timer(const Duration(seconds: 3), () {
-        endCurrentCall();
+      _hangupTimer?.cancel();
+      _hangupTimer = Timer(const Duration(seconds: 2), () {
+        if (!_isDisposed && state != null) {
+          endCurrentCall();
+        }
       });
     } else {
-      // Continue listening for next caller turn
-      Timer(const Duration(milliseconds: 600), () {
-        startListeningToCaller();
+      _listenResumeTimer?.cancel();
+      _listenResumeTimer = Timer(const Duration(milliseconds: 500), () {
+        if (!_isDisposed && state != null && state!.callState == TelecomConstants.stateActive) {
+          startListeningToCaller();
+        }
       });
     }
   }
 
   /// Inject caller speech with real-time word-by-word streaming into chat
   void simulateCallerSpeech(String speech, {bool streamWords = true}) {
-    if (state == null || state!.callState != TelecomConstants.stateActive) return;
+    if (_isDisposed || state == null || state!.callState != TelecomConstants.stateActive) return;
     _speech.stopListening();
     _streamingTimer?.cancel();
+    _streamingCommitTimer?.cancel();
 
     final text = speech.trim();
     if (text.isEmpty) return;
@@ -274,7 +380,7 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
     int wordIndex = 0;
     _streamingTimer = Timer.periodic(const Duration(milliseconds: 85), (timer) {
-      if (state == null || state!.callState != TelecomConstants.stateActive) {
+      if (_isDisposed || state == null || state!.callState != TelecomConstants.stateActive) {
         timer.cancel();
         return;
       }
@@ -285,8 +391,8 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
       if (wordIndex >= words.length) {
         timer.cancel();
-        Timer(const Duration(milliseconds: 350), () {
-          if (state != null && state!.callState == TelecomConstants.stateActive) {
+        _streamingCommitTimer = Timer(const Duration(milliseconds: 350), () {
+          if (!_isDisposed && state != null && state!.callState == TelecomConstants.stateActive) {
             state = state!.copyWith(isListeningToCaller: false, currentSpokenWords: '');
             _processCallerSpeech(text);
           }
@@ -296,7 +402,7 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
   }
 
   void _addSegment({required String speaker, required String text, required String language}) {
-    if (state == null) return;
+    if (_isDisposed || state == null) return;
     final segment = TranscriptSegmentItem(
       id: _uuid.v4(),
       speaker: speaker,
@@ -308,44 +414,81 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
   }
 
   Future<void> toggleMute() async {
-    if (state == null) return;
+    if (_isDisposed || state == null) return;
     final newMute = !state!.isMuted;
     await _telecom.setMute(newMute);
-    state = state!.copyWith(isMuted: newMute);
+    if (!_isDisposed && state != null) {
+      state = state!.copyWith(isMuted: newMute);
+    }
   }
 
   Future<void> toggleSpeaker() async {
-    if (state == null) return;
+    if (_isDisposed || state == null) return;
     final newSpeaker = !state!.isSpeakerOn;
     await _telecom.setSpeakerphone(newSpeaker);
-    state = state!.copyWith(isSpeakerOn: newSpeaker);
+    if (!_isDisposed && state != null) {
+      state = state!.copyWith(isSpeakerOn: newSpeaker);
+    }
   }
 
   /// End and persist call session, summaries, and reminders
   Future<void> endCurrentCall() async {
-    if (state == null) return;
+    if (_isDisposed || state == null || _isEndingCall) return;
+    _isEndingCall = true;
 
-    _durationTimer?.cancel();
-    _streamingTimer?.cancel();
-    _speech.stopListening();
-    _tts.stop();
+    _cancelTimers();
+    await _speech.stopListening();
+    await _tts.stop();
 
-    await _telecom.endCall(callId: state!.callId);
+    if (_isDisposed || state == null) {
+      _isEndingCall = false;
+      return;
+    }
 
     final currentSession = state!;
-    state = state!.copyWith(callState: TelecomConstants.stateDisconnected);
+    final wasAnswered = currentSession.callState == TelecomConstants.stateActive ||
+        currentSession.segments.isNotEmpty;
+
+    await _telecom.endCall(callId: currentSession.callId);
+
+    if (_isDisposed || state == null) {
+      _isEndingCall = false;
+      return;
+    }
+
+    state = currentSession.copyWith(callState: TelecomConstants.stateDisconnected);
 
     // Persist Call Record in SQLite Drift database
-    await _persistCallAndSummarize(currentSession);
+    await _persistCallAndSummarize(currentSession, wasAnswered: wasAnswered);
 
-    // Dismiss session after short delay
-    Timer(const Duration(milliseconds: 1500), () {
-      state = null;
+    if (_isDisposed) return;
+
+    // Dismiss session after short delay (tracked so new calls cancel it safely)
+    _dismissTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (!_isDisposed && state?.callId == currentSession.callId) {
+        state = null;
+      }
+      _isEndingCall = false;
     });
   }
 
-  Future<void> _persistCallAndSummarize(CallSessionModel session) async {
+  Future<void> _persistCallAndSummarize(
+    CallSessionModel session, {
+    required bool wasAnswered,
+  }) async {
     final settings = _ref.read(assistantSettingsProvider);
+    final ai = _ref.read(geminiAiServiceProvider);
+    final useCloud = settings.aiMode == AppConstants.modeCloud;
+
+    final resolvedStatus = wasAnswered
+        ? TelecomConstants.statusAnsweredByAi
+        : (session.isScreened
+            ? TelecomConstants.statusScreened
+            : TelecomConstants.statusMissed);
+
+    // Avoid duplicate primary key crashes if the same callId was already persisted.
+    final existing = await _db.getCallById(session.callId);
+    if (existing != null) return;
 
     // 1. Insert CallRecord
     final callRecordCompanion = CallRecordsCompanion.insert(
@@ -357,7 +500,7 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
       duration: Value(session.durationSeconds),
       handlingMode: Value(session.handlingMode),
       language: Value(settings.language),
-      status: const Value(TelecomConstants.statusAnsweredByAi),
+      status: Value(resolvedStatus),
     );
     await _db.insertCall(callRecordCompanion);
 
@@ -375,14 +518,17 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
       );
     }
 
+    if (!wasAnswered) return;
+
     // 3. Generate and Save AI Summary
     final dbSegments = await _db.getTranscriptForCall(session.callId);
-    final summaryResult = await _ai.generateSummary(
+    final summaryResult = await ai.generateSummary(
       callerName: session.callerName,
       phoneNumber: session.phoneNumber,
       durationSeconds: session.durationSeconds,
       segments: dbSegments,
       ownerName: settings.ownerName,
+      useCloud: useCloud,
     );
 
     final summaryCompanion = CallSummariesCompanion.insert(
@@ -416,9 +562,10 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
   @override
   void dispose() {
-    _durationTimer?.cancel();
-    _streamingTimer?.cancel();
+    _isDisposed = true;
+    _cancelTimers();
     _telecomSub?.cancel();
+    _speechStateSub?.cancel();
     super.dispose();
   }
 }
@@ -426,9 +573,8 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 final activeCallSessionProvider =
     StateNotifierProvider<CallSessionController, CallSessionModel?>((ref) {
   final telecom = ref.watch(telecomBridgeServiceProvider);
-  final ai = ref.watch(geminiAiServiceProvider);
   final tts = ref.watch(ttsServiceProvider);
   final speech = ref.watch(speechServiceProvider);
   final db = ref.watch(databaseProvider);
-  return CallSessionController(ref, telecom, ai, tts, speech, db);
+  return CallSessionController(ref, telecom, tts, speech, db);
 });

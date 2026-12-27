@@ -129,7 +129,7 @@ class DashboardScreen extends ConsumerWidget {
       padding: const EdgeInsets.all(14),
       borderColor: AppTheme.accentRose,
       gradient: LinearGradient(
-        colors: [AppTheme.accentRose.withOpacity(0.18), AppTheme.surface],
+        colors: [AppTheme.accentRose.withValues(alpha: 0.18), AppTheme.surface],
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
       ),
@@ -138,7 +138,7 @@ class DashboardScreen extends ConsumerWidget {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: AppTheme.accentRose.withOpacity(0.2),
+              color: AppTheme.accentRose.withValues(alpha: 0.2),
               shape: BoxShape.circle,
             ),
             child: const Icon(Icons.phone_in_talk, color: AppTheme.accentRose, size: 24),
@@ -176,10 +176,10 @@ class DashboardScreen extends ConsumerWidget {
   Widget _buildMasterAssistantCard(BuildContext context, WidgetRef ref, AssistantSettingsState settings) {
     return GlassCard(
       padding: const EdgeInsets.all(20),
-      borderColor: settings.isEnabled ? AppTheme.primaryBlue.withOpacity(0.5) : AppTheme.border,
+      borderColor: settings.isEnabled ? AppTheme.primaryBlue.withValues(alpha: 0.5) : AppTheme.border,
       gradient: LinearGradient(
         colors: settings.isEnabled
-            ? [const Color(0xFF1E3A8A).withOpacity(0.35), AppTheme.surface]
+            ? [const Color(0xFF1E3A8A).withValues(alpha: 0.35), AppTheme.surface]
             : [AppTheme.surfaceLight, AppTheme.surface],
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
@@ -201,7 +201,7 @@ class DashboardScreen extends ConsumerWidget {
                           color: settings.isEnabled ? AppTheme.accentEmerald : AppTheme.textMuted,
                           shape: BoxShape.circle,
                           boxShadow: settings.isEnabled
-                              ? [BoxShadow(color: AppTheme.accentEmerald.withOpacity(0.8), blurRadius: 8)]
+                              ? [BoxShadow(color: AppTheme.accentEmerald.withValues(alpha: 0.8), blurRadius: 8)]
                               : null,
                         ),
                       ),
@@ -226,8 +226,8 @@ class DashboardScreen extends ConsumerWidget {
               ),
               Switch(
                 value: settings.isEnabled,
-                activeColor: AppTheme.accentEmerald,
-                activeTrackColor: AppTheme.accentEmerald.withOpacity(0.3),
+                activeThumbColor: AppTheme.accentEmerald,
+                activeTrackColor: AppTheme.accentEmerald.withValues(alpha: 0.3),
                 inactiveThumbColor: AppTheme.textMuted,
                 inactiveTrackColor: AppTheme.surfaceLight,
                 onChanged: (val) {
@@ -279,7 +279,7 @@ class DashboardScreen extends ConsumerWidget {
   Widget _buildStatItem(String label, String value, IconData icon, Color color) {
     return GlassCard(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-      borderColor: color.withOpacity(0.3),
+      borderColor: color.withValues(alpha: 0.3),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -351,14 +351,14 @@ class DashboardScreen extends ConsumerWidget {
     return GlassCard(
       onTap: onTap,
       padding: const EdgeInsets.all(14),
-      borderColor: color.withOpacity(0.3),
+      borderColor: color.withValues(alpha: 0.3),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: color.withOpacity(0.12),
+              color: color.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(icon, size: 20, color: color),
@@ -426,7 +426,7 @@ class DashboardScreen extends ConsumerWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryBlue.withOpacity(0.12),
+                    color: AppTheme.primaryBlue.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(

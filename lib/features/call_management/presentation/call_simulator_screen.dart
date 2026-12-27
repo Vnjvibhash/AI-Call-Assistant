@@ -121,7 +121,7 @@ class _CallSimulatorScreenState extends ConsumerState<CallSimulatorScreen> {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10.0),
                 child: GlassCard(
-                  borderColor: accent.withOpacity(0.3),
+                  borderColor: accent.withValues(alpha: 0.3),
                   padding: const EdgeInsets.all(14),
                   child: Row(
                     children: [
@@ -129,7 +129,7 @@ class _CallSimulatorScreenState extends ConsumerState<CallSimulatorScreen> {
                         width: 44,
                         height: 44,
                         decoration: BoxDecoration(
-                          color: accent.withOpacity(0.12),
+                          color: accent.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Icon(Icons.phone_callback_rounded, color: accent, size: 22),

@@ -45,5 +45,9 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Microphone access is required for real-time speech recognition during AI-assisted calls and simulations.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Speech recognition is required to transcribe caller speech in Hindi, English, and Hinglish.</string>
 </dict>
 </plist>

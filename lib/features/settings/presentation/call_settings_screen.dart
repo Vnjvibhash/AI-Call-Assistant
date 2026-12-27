@@ -32,6 +32,8 @@ class _CallSettingsScreenState extends ConsumerState<CallSettingsScreen> {
     _greetingEnController = TextEditingController(text: storage.getGreetingMessage(AppConstants.langEnglish));
     _greetingHiController = TextEditingController(text: storage.getGreetingMessage(AppConstants.langHindi));
     _greetingHinglishController = TextEditingController(text: storage.getGreetingMessage(AppConstants.langHinglish));
+    _blockSpam = settings.blockSpamEnabled;
+    _autoAnswerDelay = settings.autoAnswerDelaySeconds.clamp(1.0, 8.0);
   }
 
   @override
@@ -45,7 +47,10 @@ class _CallSettingsScreenState extends ConsumerState<CallSettingsScreen> {
 
   void _saveSettings() async {
     final storage = ref.read(secureStorageServiceProvider);
-    await ref.read(assistantSettingsProvider.notifier).setOwnerName(_nameController.text.trim());
+    final notifier = ref.read(assistantSettingsProvider.notifier);
+    await notifier.setOwnerName(_nameController.text.trim());
+    await notifier.setBlockSpamEnabled(_blockSpam);
+    await notifier.setAutoAnswerDelaySeconds(_autoAnswerDelay);
     await storage.setGreetingMessage(AppConstants.langEnglish, _greetingEnController.text.trim());
     await storage.setGreetingMessage(AppConstants.langHindi, _greetingHiController.text.trim());
     await storage.setGreetingMessage(AppConstants.langHinglish, _greetingHinglishController.text.trim());
@@ -137,7 +142,7 @@ class _CallSettingsScreenState extends ConsumerState<CallSettingsScreen> {
                     title: Text('Block Known Spam Numbers', style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.w600)),
                     subtitle: Text('Silences or rejects telemarketers automatically.', style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary)),
                     value: _blockSpam,
-                    activeColor: AppTheme.accentEmerald,
+                    activeThumbColor: AppTheme.accentEmerald,
                     contentPadding: EdgeInsets.zero,
                     onChanged: (val) => setState(() => _blockSpam = val),
                   ),

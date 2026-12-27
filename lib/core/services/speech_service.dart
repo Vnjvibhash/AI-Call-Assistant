@@ -8,60 +8,85 @@ class SpeechService {
 
   final StreamController<String> _wordsController =
       StreamController<String>.broadcast();
+  final StreamController<bool> _listeningStateController =
+      StreamController<bool>.broadcast();
 
   Stream<String> get onSpeechWords => _wordsController.stream;
+  Stream<bool> get onListeningStateChanged => _listeningStateController.stream;
   bool get isListening => _isListening;
+
+  void _setListening(bool listening) {
+    if (_isListening != listening) {
+      _isListening = listening;
+      if (!_listeningStateController.isClosed) {
+        _listeningStateController.add(listening);
+      }
+    }
+  }
 
   Future<bool> initialize() async {
     if (_isInitialized) return true;
     try {
       _isInitialized = await _speech.initialize(
-        onError: (val) {
-          _isListening = false;
+        onError: (_) {
+          _setListening(false);
         },
         onStatus: (val) {
           if (val == 'done' || val == 'notListening') {
-            _isListening = false;
+            _setListening(false);
+          } else if (val == 'listening') {
+            _setListening(true);
           }
         },
       );
       return _isInitialized;
-    } catch (e) {
+    } catch (_) {
       _isInitialized = false;
       return false;
     }
   }
 
-  Future<void> startListening({
+  Future<bool> startListening({
     required Function(String recognizedWords, bool isFinal) onResult,
     String languageCode = 'en_IN',
   }) async {
     final available = await initialize();
-    if (!available) return;
+    if (!available) {
+      _setListening(false);
+      return false;
+    }
 
-    _isListening = true;
+    _setListening(true);
     try {
       await _speech.listen(
         onResult: (result) {
           final words = result.recognizedWords;
-          _wordsController.add(words);
+          if (!_wordsController.isClosed) {
+            _wordsController.add(words);
+          }
           onResult(words, result.finalResult);
         },
-        localeId: _getSpeechLocale(languageCode),
-        listenMode: stt.ListenMode.dictation,
-        listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(seconds: 3),
-        partialResults: true,
+        listenOptions: stt.SpeechListenOptions(
+          localeId: _getSpeechLocale(languageCode),
+          listenFor: const Duration(seconds: 30),
+          pauseFor: const Duration(seconds: 3),
+          listenMode: stt.ListenMode.dictation,
+          partialResults: true,
+        ),
       );
-    } catch (e) {
-      _isListening = false;
+      return true;
+    } catch (_) {
+      _setListening(false);
+      return false;
     }
   }
 
   Future<void> stopListening() async {
     if (_isListening) {
-      await _speech.stop();
-      _isListening = false;
+      try {
+        await _speech.stop();
+      } catch (_) {}
+      _setListening(false);
     }
   }
 
@@ -72,6 +97,7 @@ class SpeechService {
 
   void dispose() {
     _wordsController.close();
+    _listeningStateController.close();
     _speech.stop();
   }
 }

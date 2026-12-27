@@ -24,6 +24,7 @@ class _LiveCallScreenState extends ConsumerState<LiveCallScreen>
   final TextEditingController _speechInputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   late final AnimationController _pulseController;
+  String _lastScrollSignature = '';
 
   @override
   void initState() {
@@ -42,7 +43,12 @@ class _LiveCallScreenState extends ConsumerState<LiveCallScreen>
     super.dispose();
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottomIfContentChanged(CallSessionModel activeCall) {
+    final signature =
+        '${activeCall.segments.length}:${activeCall.isListeningToCaller}:${activeCall.isAiThinking}:${activeCall.currentSpokenWords}';
+    if (signature == _lastScrollSignature) return;
+    _lastScrollSignature = signature;
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
@@ -52,6 +58,14 @@ class _LiveCallScreenState extends ConsumerState<LiveCallScreen>
         );
       }
     });
+  }
+
+  void _submitSimulatedSpeech() {
+    final text = _speechInputController.text.trim();
+    if (text.isNotEmpty) {
+      ref.read(activeCallSessionProvider.notifier).simulateCallerSpeech(text);
+      _speechInputController.clear();
+    }
   }
 
   @override
@@ -89,7 +103,7 @@ class _LiveCallScreenState extends ConsumerState<LiveCallScreen>
       );
     }
 
-    _scrollToBottom();
+    _scrollToBottomIfContentChanged(activeCall);
 
     final isRinging = activeCall.callState == TelecomConstants.stateRinging;
     final isConnected = activeCall.callState == TelecomConstants.stateActive;
@@ -293,18 +307,14 @@ class _LiveCallScreenState extends ConsumerState<LiveCallScreen>
                       Expanded(
                         child: TextField(
                           controller: _speechInputController,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => _submitSimulatedSpeech(),
                           decoration: InputDecoration(
                             hintText: 'Type caller words (streams in real-time)...',
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                             suffixIcon: IconButton(
                               icon: const Icon(Icons.send_rounded, size: 20, color: AppTheme.primaryBlue),
-                              onPressed: () {
-                                final text = _speechInputController.text.trim();
-                                if (text.isNotEmpty) {
-                                  ref.read(activeCallSessionProvider.notifier).simulateCallerSpeech(text);
-                                  _speechInputController.clear();
-                                }
-                              },
+                              onPressed: _submitSimulatedSpeech,
                             ),
                           ),
                         ),

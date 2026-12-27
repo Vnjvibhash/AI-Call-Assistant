@@ -2,7 +2,7 @@ name: aicallassistant
 description: "AI Call Assistant - Personal AI Phone Assistant with Real-Time Transcription, Hindi & English Support, and Smart Call Management"
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.5.0
@@ -57,4 +57,3 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
-    - assets/audio/

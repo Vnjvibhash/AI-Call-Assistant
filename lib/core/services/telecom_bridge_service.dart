@@ -160,10 +160,29 @@ class TelecomBridgeService {
     }
   }
 
+  Future<bool> setCallScreeningConfig({
+    required bool blockSpamEnabled,
+    required bool autoSilenceUnknown,
+  }) async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodSetCallScreeningConfig,
+        {
+          'blockSpamEnabled': blockSpamEnabled,
+          'autoSilenceUnknown': autoSilenceUnknown,
+        },
+      );
+      return res ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   Future<Map<String, dynamic>> processLocalAi(
     String text, {
     String? callerName,
     String? languageHint,
+    String ownerName = 'the owner',
   }) async {
     try {
       final res = await _methodChannel.invokeMethod<Map>(
@@ -172,6 +191,7 @@ class TelecomBridgeService {
           'text': text,
           'callerName': callerName,
           'languageHint': languageHint,
+          'ownerName': ownerName,
         },
       );
       if (res != null) {
@@ -184,7 +204,7 @@ class TelecomBridgeService {
       'intent': 'GENERAL_INQUIRY',
       'urgency': 'medium',
       'callbackRequired': false,
-      'suggestedResponse': 'Thank you for your message. Vivek has been informed.',
+      'suggestedResponse': 'Thank you for your message. $ownerName has been informed.',
       'detectedLanguage': 'en',
     };
   }

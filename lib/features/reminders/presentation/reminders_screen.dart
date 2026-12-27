@@ -68,7 +68,7 @@ class RemindersScreen extends ConsumerWidget {
                     padding: const EdgeInsets.only(bottom: 12.0),
                     child: GlassCard(
                       padding: const EdgeInsets.all(16),
-                      borderColor: AppTheme.accentRose.withOpacity(0.3),
+                      borderColor: AppTheme.accentRose.withValues(alpha: 0.3),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -86,7 +86,7 @@ class RemindersScreen extends ConsumerWidget {
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.accentRose.withOpacity(0.15),
+                                  color: AppTheme.accentRose.withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
                                 child: Text(

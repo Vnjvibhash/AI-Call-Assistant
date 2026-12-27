@@ -73,7 +73,7 @@ class _WaveAnimationState extends State<WaveAnimation>
                 height: widget.height * factor,
                 margin: const EdgeInsets.symmetric(horizontal: 2),
                 decoration: BoxDecoration(
-                  color: barColor.withOpacity(widget.isAnimating ? 0.9 : 0.4),
+                  color: barColor.withValues(alpha: widget.isAnimating ? 0.9 : 0.4),
                   borderRadius: BorderRadius.circular(4),
                 ),
               );

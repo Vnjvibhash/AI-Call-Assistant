@@ -1,12 +1,11 @@
 package `in`.innovateria.aicallassistant.telecom
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.telecom.Call
 import android.telecom.InCallService
 import android.telecom.VideoProfile
 import android.util.Log
+import java.util.UUID
 
 /**
  * Android InCallService implementation.
@@ -90,6 +89,7 @@ class AiInCallService : InCallService() {
     }
 
     private val callCallbacks = mutableMapOf<Call, Call.Callback>()
+    private val callIdentifiers = mutableMapOf<Call, String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -101,12 +101,15 @@ class AiInCallService : InCallService() {
         super.onDestroy()
         instance = null
         activeCalls.clear()
+        callCallbacks.clear()
+        callIdentifiers.clear()
         Log.i(TAG, "AiInCallService destroyed")
     }
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
-        val callId = getCallIdentifier(call)
+        val callId = UUID.randomUUID().toString()
+        callIdentifiers[call] = callId
         activeCalls[callId] = call
         Log.i(TAG, "onCallAdded: callId=$callId, state=${call.state}")
 
@@ -126,8 +129,8 @@ class AiInCallService : InCallService() {
         call.registerCallback(callback)
 
         val handle = call.details.handle
-        val phoneNumber = handle?.schemeSpecificPart ?: "Unknown"
-        val callerName = call.details.callerDisplayName ?: "Unknown Caller"
+        val phoneNumber = handle?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: "Unknown"
+        val callerName = resolveCallerName(call)
 
         CallStateBroadcaster.emitIncomingCall(
             callId = callId,
@@ -141,6 +144,7 @@ class AiInCallService : InCallService() {
         super.onCallRemoved(call)
         val callId = getCallIdentifier(call)
         activeCalls.remove(callId)
+        callIdentifiers.remove(call)
         val callback = callCallbacks.remove(call)
         if (callback != null) {
             call.unregisterCallback(callback)
@@ -180,8 +184,15 @@ class AiInCallService : InCallService() {
         }
     }
 
+    private fun resolveCallerName(call: Call): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val contactName = call.details.contactDisplayName?.takeIf { it.isNotBlank() }
+            if (contactName != null) return contactName
+        }
+        return call.details.callerDisplayName?.takeIf { it.isNotBlank() } ?: "Unknown Caller"
+    }
+
     private fun getCallIdentifier(call: Call): String {
-        return call.details?.handle?.schemeSpecificPart?.takeIf { it.isNotEmpty() }
-            ?: "call_${System.identityHashCode(call)}"
+        return callIdentifiers[call] ?: UUID.randomUUID().toString()
     }
 }

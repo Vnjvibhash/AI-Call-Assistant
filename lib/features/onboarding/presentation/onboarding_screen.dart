@@ -15,6 +15,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
 
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
   final List<Map<String, dynamic>> _pages = [
     {
       'title': 'Personal AI Voice Assistant',
@@ -95,9 +101,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           width: 110,
                           height: 110,
                           decoration: BoxDecoration(
-                            color: accent.withOpacity(0.12),
+                            color: accent.withValues(alpha: 0.12),
                             shape: BoxShape.circle,
-                            border: Border.all(color: accent.withOpacity(0.4), width: 2),
+                            border: Border.all(color: accent.withValues(alpha: 0.4), width: 2),
                           ),
                           child: Icon(
                             item['icon'],

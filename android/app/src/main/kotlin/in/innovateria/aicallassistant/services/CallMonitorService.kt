@@ -7,35 +7,48 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import `in`.innovateria.aicallassistant.MainActivity
 
 class CallMonitorService : Service() {
 
     companion object {
+        private const val TAG = "CallMonitorService"
         const val CHANNEL_ID = "ai_call_monitor_channel"
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "ACTION_START_MONITOR"
         const val ACTION_STOP = "ACTION_STOP_MONITOR"
 
-        fun startService(context: Context) {
-            val intent = Intent(context, CallMonitorService::class.java).apply {
-                action = ACTION_START
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+        fun startService(context: Context): Boolean {
+            return try {
+                val intent = Intent(context, CallMonitorService::class.java).apply {
+                    action = ACTION_START
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                true
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to start CallMonitorService", e)
+                false
             }
         }
 
         fun stopService(context: Context) {
-            val intent = Intent(context, CallMonitorService::class.java).apply {
-                action = ACTION_STOP
+            try {
+                val intent = Intent(context, CallMonitorService::class.java).apply {
+                    action = ACTION_STOP
+                }
+                context.stopService(intent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to stop CallMonitorService", e)
             }
-            context.stopService(intent)
         }
     }
 
@@ -52,7 +65,21 @@ class CallMonitorService : Service() {
         }
 
         val notification = createNotification()
-        startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Foreground service start not permitted", e)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         return START_STICKY
     }
 

@@ -54,15 +54,17 @@ class _PermissionSetupScreenState extends ConsumerState<PermissionSetupScreen> {
   Future<void> _requestDefaultDialer() async {
     final telecom = ref.read(telecomBridgeServiceProvider);
     await telecom.requestDefaultDialer();
-    await Future.delayed(const Duration(seconds: 1));
-    _checkPermissions();
+    if (mounted) {
+      _checkPermissions();
+    }
   }
 
   Future<void> _requestCallScreening() async {
     final telecom = ref.read(telecomBridgeServiceProvider);
     await telecom.requestCallScreeningRole();
-    await Future.delayed(const Duration(seconds: 1));
-    _checkPermissions();
+    if (mounted) {
+      _checkPermissions();
+    }
   }
 
   Future<void> _requestSystemPermissions() async {
@@ -218,7 +220,7 @@ class _PermissionSetupScreenState extends ConsumerState<PermissionSetupScreen> {
   }) {
     return GlassCard(
       padding: const EdgeInsets.all(16),
-      borderColor: isGranted ? color.withOpacity(0.4) : AppTheme.border,
+      borderColor: isGranted ? color.withValues(alpha: 0.4) : AppTheme.border,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -227,7 +229,7 @@ class _PermissionSetupScreenState extends ConsumerState<PermissionSetupScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               margin: const EdgeInsets.only(bottom: 8),
               decoration: BoxDecoration(
-                color: color.withOpacity(0.15),
+                color: color.withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
@@ -248,7 +250,7 @@ class _PermissionSetupScreenState extends ConsumerState<PermissionSetupScreen> {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.12),
+                  color: color.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(icon, color: color, size: 22),
@@ -304,7 +306,7 @@ class _PermissionSetupScreenState extends ConsumerState<PermissionSetupScreen> {
                   onPressed: onAction,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: color,
-                    side: BorderSide(color: color.withOpacity(0.6)),
+                    side: BorderSide(color: color.withValues(alpha: 0.6)),
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,

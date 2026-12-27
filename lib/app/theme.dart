@@ -80,7 +80,7 @@ class AppTheme {
         ),
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: background.withOpacity(0.95),
+        backgroundColor: background.withValues(alpha: 0.95),
         elevation: 0,
         centerTitle: false,
         titleTextStyle: GoogleFonts.outfit(

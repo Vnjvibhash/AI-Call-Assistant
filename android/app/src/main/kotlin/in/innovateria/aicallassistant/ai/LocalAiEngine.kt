@@ -18,8 +18,14 @@ class LocalAiEngine {
         val detectedLanguage: String
     )
 
-    fun processMessage(text: String, callerName: String? = null, languageHint: String? = null): IntentResult {
+    fun processMessage(
+        text: String,
+        callerName: String? = null,
+        languageHint: String? = null,
+        ownerName: String = "the owner"
+    ): IntentResult {
         val lower = text.lowercase(Locale.ROOT).trim()
+        val resolvedOwner = ownerName.trim().ifEmpty { "the owner" }
 
         val isHindi = containsHindi(text) || languageHint == "hi"
 
@@ -49,37 +55,37 @@ class LocalAiEngine {
         if (lower.contains("meeting") || lower.contains("appointment") || lower.contains("मीटिंग")) {
             intent = "SCHEDULE_MEETING"
             response = if (isHindi) {
-                "मैंने आपकी मीटिंग का अनुरोध नोट कर लिया है। मैं विवेक को सूचित कर दूँगा।"
+                "मैंने आपकी मीटिंग का अनुरोध नोट कर लिया है। मैं $resolvedOwner को सूचित कर दूँगा।"
             } else {
-                "I have noted your request regarding the meeting. I will notify Vivek right away."
+                "I have noted your request regarding the meeting. I will notify $resolvedOwner right away."
             }
         } else if (callbackRequested) {
             intent = "REQUEST_CALLBACK"
             response = if (isHindi) {
-                "ज़रूर, मैंने आपका कॉलबैक अनुरोध नोट कर लिया है। विवेक आपको यथाशीघ्र कॉल करेंगे।"
+                "ज़रूर, मैंने आपका कॉलबैक अनुरोध नोट कर लिया है। $resolvedOwner आपको यथाशीघ्र कॉल करेंगे।"
             } else {
-                "Certainly, I have registered your callback request. Vivek will get back to you as soon as possible."
+                "Certainly, I have registered your callback request. $resolvedOwner will get back to you as soon as possible."
             }
         } else if (lower.contains("project") || lower.contains("work") || lower.contains("काम")) {
             intent = "PROJECT_DISCUSSION"
             response = if (isHindi) {
                 "प्रोजेक्ट के संबंध में आपकी बात दर्ज कर ली गई है। क्या कोई विशेष समय है जब आप बात करना चाहते हैं?"
             } else {
-                "I've noted this regarding the project. Is there a preferred time today for Vivek to reach out?"
+                "I've noted this regarding the project. Is there a preferred time today for $resolvedOwner to reach out?"
             }
         } else if (lower.contains("who are you") || lower.contains("कौन हो") || lower.contains("आप कौन")) {
             intent = "INQUIRE_IDENTITY"
             response = if (isHindi) {
-                "मैं विवेक का पर्सनल एआई फोन असिस्टेंट हूँ। मैं उनकी अनुपस्थिति में कॉल्स संभालता हूँ।"
+                "मैं $resolvedOwner का पर्सनल एआई फोन असिस्टेंट हूँ। मैं उनकी अनुपस्थिति में कॉल्स संभालता हूँ।"
             } else {
-                "I am Vivek's personal AI phone assistant. I assist with incoming calls while he is unavailable."
+                "I am $resolvedOwner's personal AI phone assistant. I assist with incoming calls while they are unavailable."
             }
         } else {
             intent = "GENERAL_INQUIRY"
             response = if (isHindi) {
-                "धन्यवाद। मैंने आपका संदेश नोट कर लिया है और विवेक तक पहुँचा दूँगा।"
+                "धन्यवाद। मैंने आपका संदेश नोट कर लिया है और $resolvedOwner तक पहुँचा दूँगा।"
             } else {
-                "Thank you. I have recorded your message and will pass it on to Vivek."
+                "Thank you. I have recorded your message and will pass it on to $resolvedOwner."
             }
         }
 

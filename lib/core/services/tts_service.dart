@@ -7,23 +7,27 @@ abstract class TextToSpeechService {
 
 class FlutterTextToSpeechService implements TextToSpeechService {
   final FlutterTts _flutterTts = FlutterTts();
-  bool _isInitialized = false;
+  Future<void>? _initFuture;
   double _speechRate = 0.5;
   double _pitch = 1.0;
-  double _volume = 1.0;
+  final double _volume = 1.0;
 
   FlutterTextToSpeechService() {
-    _initTts();
+    _ensureInitialized();
+  }
+
+  Future<void> _ensureInitialized() {
+    return _initFuture ??= _initTts();
   }
 
   Future<void> _initTts() async {
-    if (_isInitialized) return;
     try {
+      await _flutterTts.awaitSpeakCompletion(true);
       await _flutterTts.setVolume(_volume);
       await _flutterTts.setSpeechRate(_speechRate);
       await _flutterTts.setPitch(_pitch);
 
-      // On Android, ensure audio stream is set to voice call or music
+      // On iOS, ensure audio category supports play and record
       await _flutterTts.setIosAudioCategory(
         IosTextToSpeechAudioCategory.playAndRecord,
         [
@@ -31,10 +35,8 @@ class FlutterTextToSpeechService implements TextToSpeechService {
           IosTextToSpeechAudioCategoryOptions.defaultToSpeaker,
         ],
       );
-
-      _isInitialized = true;
-    } catch (e) {
-      // Ignored for platform variances
+    } catch (_) {
+      // Ignored for platform variances (e.g. desktop/tests)
     }
   }
 
@@ -50,12 +52,14 @@ class FlutterTextToSpeechService implements TextToSpeechService {
 
   @override
   Future<void> speak(String text, String language) async {
-    await _initTts();
+    await _ensureInitialized();
     try {
       final langTag = _mapLanguageToLocale(language);
       await _flutterTts.setLanguage(langTag);
-      await _flutterTts.speak(text);
-    } catch (e) {
+      await _flutterTts
+          .speak(text)
+          .timeout(const Duration(seconds: 25), onTimeout: () => 0);
+    } catch (_) {
       // Safe fallback
     }
   }
@@ -64,7 +68,7 @@ class FlutterTextToSpeechService implements TextToSpeechService {
   Future<void> stop() async {
     try {
       await _flutterTts.stop();
-    } catch (e) {
+    } catch (_) {
       // Safe fallback
     }
   }

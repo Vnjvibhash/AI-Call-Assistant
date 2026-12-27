@@ -83,7 +83,7 @@ class CallbackReminders extends Table {
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
-  AppDatabase.forTesting(DatabaseConnection connection) : super(connection);
+  AppDatabase.forTesting(super.connection);
 
   @override
   int get schemaVersion => 1;
@@ -132,7 +132,12 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<int> deleteCallRecord(String id) {
-    return (delete(callRecords)..where((t) => t.id.equals(id))).go();
+    return transaction(() async {
+      await (delete(callbackReminders)..where((t) => t.callId.equals(id))).go();
+      await (delete(callSummaries)..where((t) => t.callId.equals(id))).go();
+      await (delete(transcriptSegments)..where((t) => t.callId.equals(id))).go();
+      return (delete(callRecords)..where((t) => t.id.equals(id))).go();
+    });
   }
 
   // --- CRUD: TRANSCRIPT SEGMENTS ---
@@ -200,11 +205,20 @@ class AppDatabase extends _$AppDatabase {
     return (delete(callbackReminders)..where((t) => t.id.equals(id))).go();
   }
 
+  Future<Map<String, CallSummary>> getSummariesMapForCallIds(List<String> callIds) async {
+    if (callIds.isEmpty) return {};
+    final rows = await (select(callSummaries)..where((t) => t.callId.isIn(callIds))).get();
+    return {for (final row in rows) row.callId: row};
+  }
+
   // Delete all tables data (for privacy wipe)
   Future<void> clearAllData() async {
-    await delete(callbackReminders).go();
-    await delete(callSummaries).go();
-    await delete(transcriptSegments).go();
-    await delete(callRecords).go();
+    await transaction(() async {
+      await delete(callbackReminders).go();
+      await delete(callSummaries).go();
+      await delete(transcriptSegments).go();
+      await delete(callRecords).go();
+      await delete(assistantSettings).go();
+    });
   }
 }

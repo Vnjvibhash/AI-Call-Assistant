@@ -22,7 +22,9 @@ class _CallForwardingSetupScreenState extends ConsumerState<CallForwardingSetupS
   void initState() {
     super.initState();
     final settings = ref.read(assistantSettingsProvider);
-    _selectedCarrier = settings.phoneCarrier;
+    _selectedCarrier = AppConstants.carrierForwardingCodes.containsKey(settings.phoneCarrier)
+        ? settings.phoneCarrier
+        : AppConstants.carrierForwardingCodes.keys.first;
     _numberController = TextEditingController(text: settings.forwardingNumber);
   }
 
@@ -86,7 +88,7 @@ class _CallForwardingSetupScreenState extends ConsumerState<CallForwardingSetupS
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     isExpanded: true,
-                    value: _selectedCarrier,
+                    initialValue: _selectedCarrier,
                     decoration: const InputDecoration(
                       contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     ),
@@ -174,13 +176,13 @@ class _CallForwardingSetupScreenState extends ConsumerState<CallForwardingSetupS
             // Deactivation Card
             GlassCard(
               padding: const EdgeInsets.all(14),
-              borderColor: AppTheme.accentRed.withOpacity(0.3),
+              borderColor: AppTheme.accentRed.withValues(alpha: 0.3),
               child: Row(
                 children: [
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppTheme.accentRed.withOpacity(0.12),
+                      color: AppTheme.accentRed.withValues(alpha: 0.12),
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(Icons.cancel_rounded, color: AppTheme.accentRed, size: 20),
@@ -226,13 +228,13 @@ class _CallForwardingSetupScreenState extends ConsumerState<CallForwardingSetupS
   }) {
     return GlassCard(
       padding: const EdgeInsets.all(14),
-      borderColor: color.withOpacity(0.3),
+      borderColor: color.withValues(alpha: 0.3),
       child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: color.withOpacity(0.12),
+              color: color.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Icon(Icons.dialpad_rounded, color: color, size: 20),

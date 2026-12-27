@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:google_generative_ai/google_generative_ai.dart';
+import '../constants/app_constants.dart';
 import '../database/app_database.dart';
 
 class CallAiResponse {
@@ -38,23 +39,65 @@ class CallSummaryResult {
 
 class GeminiAiService {
   final String? _apiKey;
+  final String _modelName;
   GenerativeModel? _model;
+  GenerativeModel? _fallbackModel;
 
-  GeminiAiService({String? apiKey}) : _apiKey = apiKey {
+  GeminiAiService({String? apiKey, String? modelName})
+      : _apiKey = apiKey?.trim(),
+        _modelName = (modelName == null || modelName.trim().isEmpty)
+            ? AppConstants.defaultGeminiModel
+            : modelName.trim() {
     final key = _apiKey;
     if (key != null && key.isNotEmpty) {
       _model = GenerativeModel(
-        model: 'gemini-1.5-flash',
+        model: _modelName,
         apiKey: key,
         generationConfig: GenerationConfig(
           temperature: 0.2,
           maxOutputTokens: 500,
         ),
       );
+      if (_modelName != AppConstants.fallbackGeminiModel) {
+        _fallbackModel = GenerativeModel(
+          model: AppConstants.fallbackGeminiModel,
+          apiKey: key,
+          generationConfig: GenerationConfig(
+            temperature: 0.2,
+            maxOutputTokens: 500,
+          ),
+        );
+      }
     }
   }
 
   bool get isConfigured => _model != null;
+
+  Future<GenerateContentResponse> _generateWithFallback(List<Content> content) async {
+    try {
+      return await _model!.generateContent(content);
+    } catch (_) {
+      if (_fallbackModel != null) {
+        return await _fallbackModel!.generateContent(content);
+      }
+      rethrow;
+    }
+  }
+
+  Map<String, dynamic> _extractJsonMap(String rawText) {
+    String jsonStr = rawText.trim();
+    if (jsonStr.contains('```json')) {
+      jsonStr = jsonStr.split('```json')[1].split('```')[0].trim();
+    } else if (jsonStr.contains('```')) {
+      jsonStr = jsonStr.split('```')[1].split('```')[0].trim();
+    } else {
+      final match = RegExp(r'\{[\s\S]*\}').firstMatch(jsonStr);
+      if (match != null) {
+        jsonStr = match.group(0)!;
+      }
+    }
+    return Map<String, dynamic>.from(jsonDecode(jsonStr) as Map);
+  }
 
   /// Process In-Call Turn: Given caller's speech and conversation history,
   /// generate the next conversational turn in Hindi, English, or Hinglish.
@@ -63,9 +106,10 @@ class GeminiAiService {
     required List<Map<String, String>> history,
     required String ownerName,
     String preferredLanguage = 'auto',
+    bool useCloud = true,
   }) async {
-    // If no Gemini key is provided, use high-precision local fallback engine
-    if (_model == null) {
+    // Strictly honor Local Mode or missing API key without network transmission.
+    if (!useCloud || _model == null) {
       return _generateLocalCallTurn(
         userSpeech: userSpeech,
         ownerName: ownerName,
@@ -103,27 +147,17 @@ Respond ONLY with valid JSON in this exact structure:
 }
 ''';
 
-      final response = await _model!.generateContent([Content.text(prompt)]);
-      final text = response.text?.trim() ?? '';
-      
-      // Extract JSON if wrapped in markdown blocks
-      String jsonStr = text;
-      if (jsonStr.contains('```json')) {
-        jsonStr = jsonStr.split('```json')[1].split('```')[0].trim();
-      } else if (jsonStr.contains('```')) {
-        jsonStr = jsonStr.split('```')[1].split('```')[0].trim();
-      }
+      final response = await _generateWithFallback([Content.text(prompt)]);
+      final data = _extractJsonMap(response.text ?? '');
 
-      final Map<String, dynamic> data = jsonDecode(jsonStr);
       return CallAiResponse(
-        text: data['response'] ?? 'Thank you. I will pass your message to $ownerName.',
-        detectedLanguage: data['language'] ?? 'en',
-        intent: data['intent'] ?? 'GENERAL_INQUIRY',
+        text: data['response']?.toString() ?? 'Thank you. I will pass your message to $ownerName.',
+        detectedLanguage: data['language']?.toString() ?? 'en',
+        intent: data['intent']?.toString() ?? 'GENERAL_INQUIRY',
         callbackRequired: data['callbackRequired'] == true,
         shouldHangup: data['shouldHangup'] == true,
       );
-    } catch (e) {
-      // Fallback on error
+    } catch (_) {
       return _generateLocalCallTurn(
         userSpeech: userSpeech,
         ownerName: ownerName,
@@ -139,12 +173,13 @@ Respond ONLY with valid JSON in this exact structure:
     required int durationSeconds,
     required List<TranscriptSegment> segments,
     required String ownerName,
+    bool useCloud = true,
   }) async {
     final transcriptText = segments
         .map((s) => "[${s.speaker.toUpperCase()}]: ${s.textContent}")
         .join("\n");
 
-    if (_model == null) {
+    if (!useCloud || _model == null) {
       return _generateLocalSummary(
         callerName: callerName,
         transcriptText: transcriptText,
@@ -174,27 +209,18 @@ Generate a structured summary following this exact JSON format:
 }
 ''';
 
-      final response = await _model!.generateContent([Content.text(prompt)]);
-      final text = response.text?.trim() ?? '';
-      
-      String jsonStr = text;
-      if (jsonStr.contains('```json')) {
-        jsonStr = jsonStr.split('```json')[1].split('```')[0].trim();
-      } else if (jsonStr.contains('```')) {
-        jsonStr = jsonStr.split('```')[1].split('```')[0].trim();
-      }
-
-      final Map<String, dynamic> data = jsonDecode(jsonStr);
-      final List<dynamic> actions = data['actionItems'] ?? [];
+      final response = await _generateWithFallback([Content.text(prompt)]);
+      final data = _extractJsonMap(response.text ?? '');
+      final List<dynamic> actions = (data['actionItems'] as List<dynamic>?) ?? [];
 
       return CallSummaryResult(
-        summary: data['summary'] ?? 'Call received from $callerName.',
-        intent: data['intent'] ?? 'General Inquiry',
+        summary: data['summary']?.toString() ?? 'Call received from $callerName.',
+        intent: data['intent']?.toString() ?? 'General Inquiry',
         priority: (data['priority'] ?? 'medium').toString().toLowerCase(),
         callbackRequired: data['callbackRequired'] == true,
         actionItems: actions.map((a) => a.toString()).toList(),
       );
-    } catch (e) {
+    } catch (_) {
       return _generateLocalSummary(
         callerName: callerName,
         transcriptText: transcriptText,
@@ -210,6 +236,7 @@ Generate a structured summary following this exact JSON format:
     required List<CallSummary> summaries,
     required List<CallbackReminder> reminders,
     required String ownerName,
+    bool useCloud = true,
   }) async {
     final contextBuffer = StringBuffer();
     contextBuffer.writeln("Owner Name: $ownerName");
@@ -228,7 +255,7 @@ Generate a structured summary following this exact JSON format:
       );
     }
 
-    if (_model == null) {
+    if (!useCloud || _model == null) {
       return _generateLocalChatAnswer(userQuery, calls, summaries, reminders);
     }
 
@@ -246,9 +273,10 @@ Answer the user's question accurately, concisely, and helpfully in a natural ton
 If they ask for urgent calls, list them clearly. If they ask to summarize recent calls, provide bullet points.
 ''';
 
-      final response = await _model!.generateContent([Content.text(prompt)]);
-      return response.text?.trim() ?? "I reviewed your call logs. Let me know what specific details you'd like.";
-    } catch (e) {
+      final response = await _generateWithFallback([Content.text(prompt)]);
+      return response.text?.trim() ??
+          "I reviewed your call logs. Let me know what specific details you'd like.";
+    } catch (_) {
       return _generateLocalChatAnswer(userQuery, calls, summaries, reminders);
     }
   }
@@ -261,37 +289,57 @@ If they ask for urgent calls, list them clearly. If they ask to summarize recent
   }) {
     final lower = userSpeech.toLowerCase();
     final isHindi = _containsHindi(userSpeech) || preferredLanguage == 'hi';
-    final isHinglish = preferredLanguage == 'hinglish' ||
-        (lower.contains('hai') || lower.contains('karo') || lower.contains('bol') || lower.contains('bhai'));
+    final isHinglish = !isHindi &&
+        (preferredLanguage == 'hinglish' ||
+            lower.contains('hai') ||
+            lower.contains('karo') ||
+            lower.contains('bol') ||
+            lower.contains('bhai') ||
+            lower.contains('kya') ||
+            lower.contains('aap'));
+    final resolvedLang = isHindi ? 'hi' : (isHinglish ? 'hinglish' : 'en');
 
     if (lower.contains('urgent') || lower.contains('emergency') || lower.contains('जरूरी')) {
       return CallAiResponse(
         text: isHindi
             ? "मैंने आपकी बात की गंभीरता नोट कर ली है। मैं तुरंत $ownerName को अलर्ट भेज रहा हूँ।"
-            : "I have flagged this as urgent and am notifying $ownerName immediately.",
-        detectedLanguage: isHindi ? 'hi' : 'en',
+            : isHinglish
+                ? "Maine isse urgent mark kar diya hai aur $ownerName ko turant notify kar raha hoon."
+                : "I have flagged this as urgent and am notifying $ownerName immediately.",
+        detectedLanguage: resolvedLang,
         intent: 'URGENT_ALERT',
         callbackRequired: true,
       );
     }
 
-    if (lower.contains('callback') || lower.contains('call back') || lower.contains('कॉल बैक') || lower.contains('call me')) {
+    if (lower.contains('callback') ||
+        lower.contains('call back') ||
+        lower.contains('कॉल बैक') ||
+        lower.contains('call me')) {
       return CallAiResponse(
         text: isHindi
             ? "ज़रूर, मैंने आपका कॉलबैक अनुरोध नोट कर लिया है। $ownerName आपको जल्द ही कॉल करेंगे।"
-            : "Understood. I have recorded your callback request. $ownerName will call you back shortly.",
-        detectedLanguage: isHindi ? 'hi' : 'en',
+            : isHinglish
+                ? "Bilkul, maine aapka callback request note kar liya hai. $ownerName aapko jaldi call karenge."
+                : "Understood. I have recorded your callback request. $ownerName will call you back shortly.",
+        detectedLanguage: resolvedLang,
         intent: 'CALLBACK_REQUEST',
         callbackRequired: true,
       );
     }
 
-    if (lower.contains('bye') || lower.contains('thank you') || lower.contains('thanks') || lower.contains('धन्यवाद') || lower.contains('अलविदा')) {
+    if (lower.contains('bye') ||
+        lower.contains('thank you') ||
+        lower.contains('thanks') ||
+        lower.contains('धन्यवाद') ||
+        lower.contains('अलविदा')) {
       return CallAiResponse(
         text: isHindi
             ? "बात करने के लिए धन्यवाद। आपका दिन शुभ हो! नमस्ते।"
-            : "Thank you for calling. Have a wonderful day!",
-        detectedLanguage: isHindi ? 'hi' : 'en',
+            : isHinglish
+                ? "Baat karne ke liye shukriya. Aapka din shubh ho!"
+                : "Thank you for calling. Have a wonderful day!",
+        detectedLanguage: resolvedLang,
         intent: 'CALL_WRAPUP',
         shouldHangup: true,
       );
@@ -303,7 +351,7 @@ If they ask for urgent calls, list them clearly. If they ask to summarize recent
           : isHinglish
               ? "Thank you, maine aapka message note kar liya hai aur $ownerName ko bata doonga."
               : "Thank you. I have recorded your message and will pass it to $ownerName.",
-      detectedLanguage: isHindi ? 'hi' : (isHinglish ? 'hinglish' : 'en'),
+      detectedLanguage: resolvedLang,
       intent: 'GENERAL_INQUIRY',
     );
   }
@@ -315,7 +363,10 @@ If they ask for urgent calls, list them clearly. If they ask to summarize recent
   }) {
     final lower = transcriptText.toLowerCase();
     final isUrgent = lower.contains('urgent') || lower.contains('emergency') || lower.contains('जरूरी');
-    final callbackReq = lower.contains('call back') || lower.contains('callback') || lower.contains('call me');
+    final callbackReq = lower.contains('call back') ||
+        lower.contains('callback') ||
+        lower.contains('call me') ||
+        lower.contains('कॉल बैक');
 
     return CallSummaryResult(
       summary: "Call from $callerName lasting $durationSeconds seconds. Conversation recorded and logged.",
@@ -344,14 +395,14 @@ If they ask for urgent calls, list them clearly. If they ask to summarize recent
     if (lower.contains('callback') || lower.contains('remind')) {
       final pending = reminders.where((r) => r.reminderStatus == 'pending').toList();
       if (pending.isEmpty) return "You have no pending callback reminders at the moment.";
-      return "You have ${pending.length} pending callback request(s): " +
-          pending.map((r) => "${r.callerName} (${r.phoneNumber})").join("; ");
+      final formatted = pending.map((r) => "${r.callerName} (${r.phoneNumber})").join("; ");
+      return "You have ${pending.length} pending callback request(s): $formatted";
     }
     if (lower.contains('urgent')) {
       final urgentSummaries = summaries.where((s) => s.priority == 'urgent' || s.priority == 'high').toList();
       if (urgentSummaries.isEmpty) return "No urgent or high-priority calls were flagged.";
-      return "Found ${urgentSummaries.length} high-priority call(s): " +
-          urgentSummaries.map((s) => s.summary).join("\n");
+      final joined = urgentSummaries.map((s) => s.summary).join("\n");
+      return "Found ${urgentSummaries.length} high-priority call(s):\n$joined";
     }
     return "I found ${calls.length} total call records in your local database. You can view full transcripts and summaries in the Call History tab.";
   }

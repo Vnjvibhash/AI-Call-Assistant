@@ -18,6 +18,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   late AnimationController _animController;
   late Animation<double> _scaleAnimation;
   late Animation<double> _fadeAnimation;
+  Timer? _navTimer;
 
   @override
   void initState() {
@@ -43,7 +44,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 
   void _navigateNext() {
-    Timer(const Duration(milliseconds: 2200), () {
+    _navTimer = Timer(const Duration(milliseconds: 2200), () {
       if (!mounted) return;
       final storage = ref.read(secureStorageServiceProvider);
       final hasCompleted = storage.hasCompletedOnboarding();
@@ -57,6 +58,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   @override
   void dispose() {
+    _navTimer?.cancel();
     _animController.dispose();
     super.dispose();
   }

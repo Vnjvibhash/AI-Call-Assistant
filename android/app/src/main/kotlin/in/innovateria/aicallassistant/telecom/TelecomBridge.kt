@@ -30,6 +30,9 @@ class TelecomBridge(
     private val permissionManager = PermissionManager(context)
     private val localAiEngine = LocalAiEngine()
 
+    private var pendingDialerResult: MethodChannel.Result? = null
+    private var pendingScreeningResult: MethodChannel.Result? = null
+
     init {
         methodChannel.setMethodCallHandler(this)
         eventChannel.setStreamHandler(CallStateBroadcaster)
@@ -39,7 +42,28 @@ class TelecomBridge(
         this.activity = act
     }
 
+    fun onActivityResult(requestCode: Int, resultCode: Int) {
+        when (requestCode) {
+            PermissionManager.REQUEST_CODE_DEFAULT_DIALER -> {
+                pendingDialerResult?.success(
+                    resultCode == Activity.RESULT_OK || permissionManager.isDefaultDialer()
+                )
+                pendingDialerResult = null
+            }
+            PermissionManager.REQUEST_CODE_CALL_SCREENING -> {
+                pendingScreeningResult?.success(
+                    resultCode == Activity.RESULT_OK || permissionManager.isCallScreeningRoleHeld()
+                )
+                pendingScreeningResult = null
+            }
+        }
+    }
+
     fun teardown() {
+        pendingDialerResult?.success(false)
+        pendingDialerResult = null
+        pendingScreeningResult?.success(false)
+        pendingScreeningResult = null
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
     }
@@ -50,22 +74,42 @@ class TelecomBridge(
                 result.success(permissionManager.isDefaultDialer())
             }
             "requestDefaultDialer" -> {
-                activity?.let {
-                    permissionManager.requestDefaultDialer(it)
-                    result.success(true)
-                } ?: run {
+                val act = activity
+                if (act == null) {
                     result.error("NO_ACTIVITY", "Activity is not available to request default dialer", null)
+                    return
+                }
+                if (permissionManager.isDefaultDialer()) {
+                    result.success(true)
+                    return
+                }
+                pendingDialerResult?.success(false)
+                pendingDialerResult = result
+                val launched = permissionManager.requestDefaultDialer(act)
+                if (!launched) {
+                    pendingDialerResult = null
+                    result.success(permissionManager.isDefaultDialer())
                 }
             }
             "isCallScreeningRoleHeld" -> {
                 result.success(permissionManager.isCallScreeningRoleHeld())
             }
             "requestCallScreeningRole" -> {
-                activity?.let {
-                    permissionManager.requestCallScreeningRole(it)
-                    result.success(true)
-                } ?: run {
+                val act = activity
+                if (act == null) {
                     result.error("NO_ACTIVITY", "Activity is not available to request call screening role", null)
+                    return
+                }
+                if (permissionManager.isCallScreeningRoleHeld()) {
+                    result.success(true)
+                    return
+                }
+                pendingScreeningResult?.success(false)
+                pendingScreeningResult = result
+                val launched = permissionManager.requestCallScreeningRole(act)
+                if (!launched) {
+                    pendingScreeningResult = null
+                    result.success(permissionManager.isCallScreeningRoleHeld())
                 }
             }
             "getPermissionStatus" -> {
@@ -104,18 +148,25 @@ class TelecomBridge(
                 result.success(audioRoutingManager.getAudioCapabilities())
             }
             "startCallMonitorService" -> {
-                CallMonitorService.startService(context)
-                result.success(true)
+                result.success(CallMonitorService.startService(context))
             }
             "stopCallMonitorService" -> {
                 CallMonitorService.stopService(context)
+                result.success(true)
+            }
+            "setCallScreeningConfig" -> {
+                val blockSpam = call.argument<Boolean>("blockSpamEnabled") ?: true
+                val autoSilenceUnknown = call.argument<Boolean>("autoSilenceUnknown") ?: false
+                AiCallScreeningService.blockSpamEnabled = blockSpam
+                AiCallScreeningService.autoSilenceUnknown = autoSilenceUnknown
                 result.success(true)
             }
             "processLocalAiMessage" -> {
                 val text = call.argument<String>("text") ?: ""
                 val callerName = call.argument<String>("callerName")
                 val languageHint = call.argument<String>("languageHint")
-                val res = localAiEngine.processMessage(text, callerName, languageHint)
+                val ownerName = call.argument<String>("ownerName") ?: "the owner"
+                val res = localAiEngine.processMessage(text, callerName, languageHint, ownerName)
                 result.success(
                     mapOf(
                         "intent" to res.intent,
@@ -127,15 +178,23 @@ class TelecomBridge(
                 )
             }
             "launchCallForwardingDialer" -> {
-                val mmiCode = call.argument<String>("mmiCode") ?: ""
+                val mmiCode = call.argument<String>("mmiCode")?.trim() ?: ""
+                if (mmiCode.isEmpty()) {
+                    result.success(false)
+                    return
+                }
                 try {
-                    // Encode '#' as '%23' for telephony Uri
-                    val encoded = Uri.encode(mmiCode)
-                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$encoded")).apply {
+                    // Encode only '#' as '%23' so '*' and '+' remain valid MMI dialer characters.
+                    val encodedMmi = mmiCode.replace("#", "%23")
+                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$encodedMmi")).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK
                     }
-                    context.startActivity(intent)
-                    result.success(true)
+                    if (intent.resolveActivity(context.packageManager) != null) {
+                        context.startActivity(intent)
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
                 } catch (e: Exception) {
                     result.error("DIALER_ERROR", e.localizedMessage, null)
                 }

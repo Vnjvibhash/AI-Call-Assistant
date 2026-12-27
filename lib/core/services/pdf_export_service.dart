@@ -185,9 +185,11 @@ class PdfExportService {
     );
 
     final Uint8List bytes = await pdf.save();
+    final safeName = call.callerName.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final shortId = call.id.length > 6 ? call.id.substring(0, 6) : call.id;
     await Printing.sharePdf(
       bytes: bytes,
-      filename: 'Call_Report_${call.callerName}_${call.id.substring(0, 6)}.pdf',
+      filename: 'Call_Report_${safeName}_$shortId.pdf',
     );
   }
 

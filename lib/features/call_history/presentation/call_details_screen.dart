@@ -96,7 +96,9 @@ class _CallDetailsScreenState extends ConsumerState<CallDetailsScreen> {
     if (confirmed == true && mounted) {
       final db = ref.read(databaseProvider);
       await db.deleteCallRecord(widget.callId);
-      context.pop();
+      if (mounted) {
+        context.pop();
+      }
     }
   }
 
@@ -153,10 +155,10 @@ class _CallDetailsScreenState extends ConsumerState<CallDetailsScreen> {
                 children: [
                   Row(
                     children: [
-                      CircleAvatar(
+                      const CircleAvatar(
                         radius: 26,
                         backgroundColor: AppTheme.surfaceLight,
-                        child: const Icon(Icons.person_rounded, size: 30, color: AppTheme.textPrimary),
+                        child: Icon(Icons.person_rounded, size: 30, color: AppTheme.textPrimary),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -215,7 +217,7 @@ class _CallDetailsScreenState extends ConsumerState<CallDetailsScreen> {
             if (summary != null) ...[
               GlassCard(
                 padding: const EdgeInsets.all(16),
-                borderColor: AppTheme.primaryBlue.withOpacity(0.4),
+                borderColor: AppTheme.primaryBlue.withValues(alpha: 0.4),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -235,7 +237,7 @@ class _CallDetailsScreenState extends ConsumerState<CallDetailsScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: AppTheme.primaryBlue.withOpacity(0.12),
+                            color: AppTheme.primaryBlue.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -255,9 +257,9 @@ class _CallDetailsScreenState extends ConsumerState<CallDetailsScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
-                          color: AppTheme.accentRose.withOpacity(0.15),
+                          color: AppTheme.accentRose.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppTheme.accentRose.withOpacity(0.4)),
+                          border: Border.all(color: AppTheme.accentRose.withValues(alpha: 0.4)),
                         ),
                         child: Row(
                           children: [
@@ -342,7 +344,7 @@ class _CallDetailsScreenState extends ConsumerState<CallDetailsScreen> {
                   padding: const EdgeInsets.only(bottom: 8.0),
                   child: GlassCard(
                     padding: const EdgeInsets.all(12),
-                    borderColor: isAi ? AppTheme.primaryBlue.withOpacity(0.3) : AppTheme.border,
+                    borderColor: isAi ? AppTheme.primaryBlue.withValues(alpha: 0.3) : AppTheme.border,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [

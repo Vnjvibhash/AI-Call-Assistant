@@ -18,6 +18,7 @@ class TelecomConstants {
   static const String methodStopCallMonitor = 'stopCallMonitorService';
   static const String methodProcessLocalAi = 'processLocalAiMessage';
   static const String methodLaunchForwardingDialer = 'launchCallForwardingDialer';
+  static const String methodSetCallScreeningConfig = 'setCallScreeningConfig';
 
   // Event Types
   static const String eventIncomingCall = 'INCOMING_CALL';

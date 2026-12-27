@@ -23,13 +23,16 @@ class PermissionManager(private val context: Context) {
         return defaultPackage != null && defaultPackage == context.packageName
     }
 
-    fun requestDefaultDialer(activity: Activity) {
+    fun requestDefaultDialer(activity: Activity): Boolean {
+        if (isDefaultDialer()) return false
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = context.getSystemService(Context.ROLE_SERVICE) as RoleManager
             if (roleManager.isRoleAvailable(RoleManager.ROLE_DIALER) && !roleManager.isRoleHeld(RoleManager.ROLE_DIALER)) {
                 val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER)
+                @Suppress("DEPRECATION")
                 activity.startActivityForResult(intent, REQUEST_CODE_DEFAULT_DIALER)
-                return
+                return true
             }
         }
 
@@ -37,7 +40,9 @@ class PermissionManager(private val context: Context) {
         val intent = Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).apply {
             putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, context.packageName)
         }
+        @Suppress("DEPRECATION")
         activity.startActivityForResult(intent, REQUEST_CODE_DEFAULT_DIALER)
+        return true
     }
 
     fun isCallScreeningRoleHeld(): Boolean {
@@ -48,14 +53,19 @@ class PermissionManager(private val context: Context) {
         return false
     }
 
-    fun requestCallScreeningRole(activity: Activity) {
+    fun requestCallScreeningRole(activity: Activity): Boolean {
+        if (isCallScreeningRoleHeld()) return false
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = context.getSystemService(Context.ROLE_SERVICE) as RoleManager
             if (roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) && !roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
                 val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
+                @Suppress("DEPRECATION")
                 activity.startActivityForResult(intent, REQUEST_CODE_CALL_SCREENING)
+                return true
             }
         }
+        return false
     }
 
     fun getPermissionStatus(): Map<String, Boolean> {
