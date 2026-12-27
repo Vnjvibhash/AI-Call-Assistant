@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_constants.dart';
@@ -27,6 +28,19 @@ class SecureStorageService {
 
   Future<void> deleteGeminiApiKey() async {
     await _secureStorage.delete(key: AppConstants.keyGeminiApiKey);
+  }
+
+  /// Hardware-backed 256-bit key stored in Android Keystore via EncryptedSharedPreferences.
+  Future<String> getOrCreateDatabaseEncryptionKey() async {
+    final existing = await _secureStorage.read(key: AppConstants.keyDatabaseEncryptionKey);
+    if (existing != null && existing.isNotEmpty) {
+      return existing;
+    }
+    final random = Random.secure();
+    final bytes = List<int>.generate(32, (_) => random.nextInt(256));
+    final hexKey = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    await _secureStorage.write(key: AppConstants.keyDatabaseEncryptionKey, value: hexKey);
+    return hexKey;
   }
 
   // --- Non-sensitive SharedPreferences ---
@@ -139,6 +153,14 @@ class SecureStorageService {
 
   Future<void> setGeminiModel(String model) async {
     await _prefs.setString(AppConstants.keyGeminiModel, model);
+  }
+
+  bool isSimulationModeEnabled() {
+    return _prefs.getBool(AppConstants.keySimulationMode) ?? true;
+  }
+
+  Future<void> setSimulationModeEnabled(bool enabled) async {
+    await _prefs.setBool(AppConstants.keySimulationMode, enabled);
   }
 
   // Clear all data for user privacy

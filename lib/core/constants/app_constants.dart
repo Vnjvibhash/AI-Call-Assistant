@@ -1,7 +1,7 @@
 class AppConstants {
   static const String appName = 'AI Call Assistant';
   static const String appTagline = 'Smart Personal AI Phone Assistant';
-  static const String appVersion = '1.1.0';
+  static const String appVersion = '1.2.0';
 
   // State keys
   static const String keyGeminiApiKey = 'secure_gemini_api_key';
@@ -12,6 +12,8 @@ class AppConstants {
   static const String keyHasCompletedOnboarding = 'has_completed_onboarding';
   static const String keyBlockSpamEnabled = 'block_spam_enabled';
   static const String keyAutoAnswerDelaySeconds = 'auto_answer_delay_seconds';
+  static const String keySimulationMode = 'simulation_mode';
+  static const String keyDatabaseEncryptionKey = 'secure_db_encryption_key';
 
   // Default AI model
   static const String defaultGeminiModel = 'gemini-2.5-flash';

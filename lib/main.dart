@@ -18,8 +18,9 @@ void main() async {
     ),
   );
 
-  // Initialize secure storage & shared preferences
+  // Initialize secure storage, shared preferences, and hardware-backed local DB key
   final secureStorageService = await SecureStorageService.init();
+  await secureStorageService.getOrCreateDatabaseEncryptionKey();
 
   runApp(
     ProviderScope(

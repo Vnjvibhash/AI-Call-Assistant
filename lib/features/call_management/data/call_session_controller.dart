@@ -29,6 +29,7 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
   Timer? _dismissTimer;
   bool _isDisposed = false;
   bool _isEndingCall = false;
+  bool _usingNativeLocalPipeline = false;
   final _uuid = const Uuid();
 
   CallSessionController(
@@ -84,6 +85,66 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
         if (state != null && !_isEndingCall) {
           endCurrentCall();
         }
+      } else if (type == TelecomConstants.eventTranscriptPartial) {
+        if (!_usingNativeLocalPipeline || state == null) return;
+        final eventCallId = data['callId']?.toString();
+        if (eventCallId != state!.callId) return;
+        final partial = data['text']?.toString() ?? '';
+        state = state!.copyWith(
+          currentSpokenWords: partial,
+          isListeningToCaller: true,
+          isAiThinking: false,
+          isAiSpeaking: false,
+        );
+      } else if (type == TelecomConstants.eventTranscriptSegment) {
+        if (!_usingNativeLocalPipeline || state == null) return;
+        final eventCallId = data['callId']?.toString();
+        if (eventCallId != state!.callId) return;
+        final speaker = data['speaker']?.toString() ?? 'ai';
+        final text = data['text']?.toString() ?? '';
+        final lang = data['language']?.toString() ?? 'en';
+        if (text.isNotEmpty) {
+          _addSegment(speaker: speaker, text: text, language: lang);
+        }
+      } else if (type == TelecomConstants.eventPipelineStateChanged) {
+        if (!_usingNativeLocalPipeline || state == null) return;
+        final eventCallId = data['callId']?.toString();
+        if (eventCallId != state!.callId) return;
+        final pipelineState = data['pipelineState']?.toString() ?? 'IDLE';
+        switch (pipelineState) {
+          case 'LISTENING':
+            state = state!.copyWith(
+              isListeningToCaller: true,
+              isAiThinking: false,
+              isAiSpeaking: false,
+            );
+            break;
+          case 'THINKING':
+            state = state!.copyWith(
+              isListeningToCaller: false,
+              currentSpokenWords: '',
+              isAiThinking: true,
+              isAiSpeaking: false,
+            );
+            break;
+          case 'SPEAKING':
+            state = state!.copyWith(
+              isListeningToCaller: false,
+              currentSpokenWords: '',
+              isAiThinking: false,
+              isAiSpeaking: true,
+            );
+            break;
+          case 'IDLE':
+          case 'ENDED':
+          default:
+            state = state!.copyWith(
+              isListeningToCaller: false,
+              isAiThinking: false,
+              isAiSpeaking: false,
+            );
+            break;
+        }
       }
     });
   }
@@ -138,6 +199,7 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
     _cancelTimers();
     _isEndingCall = false;
+    _usingNativeLocalPipeline = false;
 
     state = CallSessionModel(
       callId: callId,
@@ -203,8 +265,35 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
       state = state!.copyWith(durationSeconds: state!.durationSeconds + 1);
     });
 
-    // Deliver AI Greeting
-    _speakAiGreeting();
+    // Deliver AI Greeting via native Kotlin offline pipeline (in Local Mode) or Dart pipeline
+    _startConversationPipeline();
+  }
+
+  Future<void> _startConversationPipeline() async {
+    if (_isDisposed || state == null) return;
+    final settings = _ref.read(assistantSettingsProvider);
+    final storage = _ref.read(secureStorageServiceProvider);
+
+    if (settings.aiMode == AppConstants.modeLocal) {
+      final lang = settings.language;
+      final greeting = storage.getGreetingMessage(lang);
+      await _telecom.setSimulationMode(settings.simulationMode);
+      final startedNative = await _telecom.startLocalCallPipeline(
+        callId: state!.callId,
+        callerName: state!.callerName,
+        language: lang,
+        ownerName: settings.ownerName,
+        greeting: greeting,
+      );
+      if (_isDisposed || state == null) return;
+      if (startedNative) {
+        _usingNativeLocalPipeline = true;
+        return;
+      }
+    }
+
+    _usingNativeLocalPipeline = false;
+    await _speakAiGreeting();
   }
 
   Future<void> _speakAiGreeting() async {
@@ -278,6 +367,22 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
   /// Toggle caller microphone input
   Future<void> toggleCallerMic() async {
     if (_isDisposed || state == null) return;
+    if (_usingNativeLocalPipeline) {
+      if (state!.isListeningToCaller) {
+        await _telecom.stopLocalListening();
+        final words = state!.currentSpokenWords.trim();
+        if (!_isDisposed && state != null) {
+          state = state!.copyWith(isListeningToCaller: false, currentSpokenWords: '');
+        }
+        if (words.isNotEmpty) {
+          await _telecom.submitSimulatedCallerSpeech(words);
+        }
+      } else {
+        await _telecom.startLocalListening();
+      }
+      return;
+    }
+
     if (state!.isListeningToCaller) {
       stopListeningAndCommit();
     } else {
@@ -365,7 +470,11 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
 
     if (!streamWords) {
       state = state!.copyWith(isListeningToCaller: false, currentSpokenWords: '');
-      _processCallerSpeech(text);
+      if (_usingNativeLocalPipeline) {
+        _telecom.submitSimulatedCallerSpeech(text);
+      } else {
+        _processCallerSpeech(text);
+      }
       return;
     }
 
@@ -394,7 +503,11 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
         _streamingCommitTimer = Timer(const Duration(milliseconds: 350), () {
           if (!_isDisposed && state != null && state!.callState == TelecomConstants.stateActive) {
             state = state!.copyWith(isListeningToCaller: false, currentSpokenWords: '');
-            _processCallerSpeech(text);
+            if (_usingNativeLocalPipeline) {
+              _telecom.submitSimulatedCallerSpeech(text);
+            } else {
+              _processCallerSpeech(text);
+            }
           }
         });
       }
@@ -437,6 +550,10 @@ class CallSessionController extends StateNotifier<CallSessionModel?> {
     _isEndingCall = true;
 
     _cancelTimers();
+    if (_usingNativeLocalPipeline) {
+      await _telecom.stopLocalCallPipeline();
+      _usingNativeLocalPipeline = false;
+    }
     await _speech.stopListening();
     await _tts.stop();
 

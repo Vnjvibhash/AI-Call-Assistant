@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import `in`.innovateria.aicallassistant.ai.LocalAiEngine
 import `in`.innovateria.aicallassistant.audio.AudioRoutingManager
+import `in`.innovateria.aicallassistant.audio.LocalSttEngine
+import `in`.innovateria.aicallassistant.audio.LocalTtsEngine
 import `in`.innovateria.aicallassistant.permissions.PermissionManager
 import `in`.innovateria.aicallassistant.services.CallMonitorService
 import io.flutter.plugin.common.BinaryMessenger
@@ -29,9 +31,19 @@ class TelecomBridge(
     private val audioRoutingManager = AudioRoutingManager(context)
     private val permissionManager = PermissionManager(context)
     private val localAiEngine = LocalAiEngine()
+    private val localSttEngine = LocalSttEngine(context)
+    private val localTtsEngine = LocalTtsEngine(context)
+    private val localCallPipeline = LocalCallPipeline(
+        context = context,
+        audioRoutingManager = audioRoutingManager,
+        sttEngine = localSttEngine,
+        ttsEngine = localTtsEngine,
+        aiEngine = localAiEngine
+    )
 
     private var pendingDialerResult: MethodChannel.Result? = null
     private var pendingScreeningResult: MethodChannel.Result? = null
+    private var pendingBatteryResult: MethodChannel.Result? = null
 
     init {
         methodChannel.setMethodCallHandler(this)
@@ -56,14 +68,25 @@ class TelecomBridge(
                 )
                 pendingScreeningResult = null
             }
+            PermissionManager.REQUEST_CODE_BATTERY_OPTIMIZATION -> {
+                pendingBatteryResult?.success(
+                    permissionManager.isIgnoringBatteryOptimizations()
+                )
+                pendingBatteryResult = null
+            }
         }
     }
 
     fun teardown() {
+        localCallPipeline.stopSession()
+        localSttEngine.destroy()
+        localTtsEngine.shutdown()
         pendingDialerResult?.success(false)
         pendingDialerResult = null
         pendingScreeningResult?.success(false)
         pendingScreeningResult = null
+        pendingBatteryResult?.success(false)
+        pendingBatteryResult = null
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
     }
@@ -112,6 +135,27 @@ class TelecomBridge(
                     result.success(permissionManager.isCallScreeningRoleHeld())
                 }
             }
+            "isIgnoringBatteryOptimizations" -> {
+                result.success(permissionManager.isIgnoringBatteryOptimizations())
+            }
+            "requestIgnoreBatteryOptimizations" -> {
+                val act = activity
+                if (act == null) {
+                    result.error("NO_ACTIVITY", "Activity is not available to request battery optimization exemption", null)
+                    return
+                }
+                if (permissionManager.isIgnoringBatteryOptimizations()) {
+                    result.success(true)
+                    return
+                }
+                pendingBatteryResult?.success(false)
+                pendingBatteryResult = result
+                val launched = permissionManager.requestIgnoreBatteryOptimizations(act)
+                if (!launched) {
+                    pendingBatteryResult = null
+                    result.success(permissionManager.isIgnoringBatteryOptimizations())
+                }
+            }
             "getPermissionStatus" -> {
                 result.success(permissionManager.getPermissionStatus())
             }
@@ -125,17 +169,21 @@ class TelecomBridge(
             }
             "endCall" -> {
                 val callId = call.argument<String>("callId")
+                localCallPipeline.stopSession()
                 val success = AiInCallService.disconnectCall(callId)
                 audioRoutingManager.resetAudioMode()
+                CallMonitorService.resetToStandbyOrStop(context)
                 result.success(success)
             }
             "rejectCall" -> {
                 val callId = call.argument<String>("callId")
+                localCallPipeline.stopSession()
                 val success = AiInCallService.rejectCall(callId)
                 result.success(success)
             }
             "setSpeakerphone" -> {
                 val enabled = call.argument<Boolean>("enabled") ?: false
+                AiInCallService.setSpeakerAudioRoute(enabled)
                 val success = audioRoutingManager.setSpeakerphoneOn(enabled)
                 result.success(success)
             }
@@ -144,8 +192,23 @@ class TelecomBridge(
                 val success = audioRoutingManager.setMicrophoneMute(muted)
                 result.success(success)
             }
+            "setSimulationMode" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: true
+                audioRoutingManager.setSimulationMode(enabled)
+                CallStateBroadcaster.emitSimulationModeChanged(enabled)
+                result.success(true)
+            }
+            "getSimulationMode" -> {
+                result.success(audioRoutingManager.simulationMode)
+            }
             "getAudioRoutingCapabilities" -> {
-                result.success(audioRoutingManager.getAudioCapabilities())
+                val caps = audioRoutingManager.getAudioCapabilities(
+                    sttAvailable = localSttEngine.isOnDeviceAvailable(),
+                    ttsOfflineAvailable = localTtsEngine.isOfflinePackAvailable("en")
+                ).toMutableMap()
+                caps["offlineHindiTtsAvailable"] = localTtsEngine.isOfflinePackAvailable("hi")
+                caps["localAiBackend"] = localAiEngine.activeBackendName
+                result.success(caps)
             }
             "startCallMonitorService" -> {
                 result.success(CallMonitorService.startService(context))
@@ -161,6 +224,53 @@ class TelecomBridge(
                 AiCallScreeningService.autoSilenceUnknown = autoSilenceUnknown
                 result.success(true)
             }
+            "startLocalCallPipeline" -> {
+                val callId = call.argument<String>("callId") ?: ""
+                val callerName = call.argument<String>("callerName") ?: "Incoming Caller"
+                val language = call.argument<String>("language") ?: "en"
+                val ownerName = call.argument<String>("ownerName") ?: "the owner"
+                val greeting = call.argument<String>("greeting") ?: ""
+                if (callId.isEmpty()) {
+                    result.success(false)
+                    return
+                }
+                localCallPipeline.startSession(
+                    callId = callId,
+                    callerName = callerName,
+                    language = language,
+                    ownerName = ownerName,
+                    greetingText = greeting
+                )
+                result.success(true)
+            }
+            "stopLocalCallPipeline" -> {
+                localCallPipeline.stopSession()
+                result.success(true)
+            }
+            "startLocalListening" -> {
+                localCallPipeline.startListening()
+                result.success(true)
+            }
+            "stopLocalListening" -> {
+                localCallPipeline.stopListening()
+                result.success(true)
+            }
+            "submitSimulatedCallerSpeech" -> {
+                val text = call.argument<String>("text") ?: ""
+                localCallPipeline.submitCallerText(text)
+                result.success(true)
+            }
+            "speakLocalText" -> {
+                val text = call.argument<String>("text") ?: ""
+                val language = call.argument<String>("language") ?: "en"
+                localTtsEngine.speak(text, language) {
+                    result.success(true)
+                }
+            }
+            "stopLocalTts" -> {
+                localTtsEngine.stop()
+                result.success(true)
+            }
             "processLocalAiMessage" -> {
                 val text = call.argument<String>("text") ?: ""
                 val callerName = call.argument<String>("callerName")
@@ -173,7 +283,8 @@ class TelecomBridge(
                         "urgency" to res.urgency,
                         "callbackRequired" to res.callbackRequired,
                         "suggestedResponse" to res.suggestedResponse,
-                        "detectedLanguage" to res.detectedLanguage
+                        "detectedLanguage" to res.detectedLanguage,
+                        "shouldHangup" to res.shouldHangup
                     )
                 )
             }

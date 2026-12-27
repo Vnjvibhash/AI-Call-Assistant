@@ -14,14 +14,13 @@ import android.util.Log
  * android.permission.CAPTURE_AUDIO_OUTPUT is a 'signature|privileged' permission reserved
  * strictly for pre-installed system apps / Telecom HAL.
  *
- * How Production Personal AI Phone Assistants Work:
- * 1. Cloud Telephony Forwarding (Equal AI, Truecaller AI, Airtel Assistant):
- *    Incoming calls are forwarded via GSM MMI codes (*67*, *61*, *62*) to a dedicated SIP trunk,
- *    where full digital PCM audio is streamed bidirectional to cloud STT/LLM/TTS engines.
- * 2. On-Device In-Call Mode:
- *    When the app is the Default Dialer (InCallService), the call is answered, audio mode is set to
- *    MODE_IN_COMMUNICATION, and audio can be captured via AudioSource.MIC / VOICE_COMMUNICATION
- *    and output through AudioManager.STREAM_VOICE_CALL or Speakerphone.
+ * How this Offline Assistant Handles Audio Routing:
+ * 1. Simulation Mode (simulationMode = true):
+ *    Captures caller voice via device microphone (LocalSttEngine) and plays AI responses
+ *    via device speaker/voice communication stream (LocalTtsEngine) for full offline testing.
+ * 2. Local SIP / Telecom Mode (simulationMode = false):
+ *    Sets MODE_IN_COMMUNICATION and delegates audio framing to LocalSipClientStub (PJSIP
+ *    integration point) when operating with a local SIP trunk or forwarded VoIP channel.
  */
 class AudioRoutingManager(private val context: Context) {
 
@@ -30,9 +29,32 @@ class AudioRoutingManager(private val context: Context) {
     }
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val sipStub = LocalSipClientStub()
+
+    @Volatile
+    var simulationMode: Boolean = true
+        private set
+
+    fun setSimulationMode(enabled: Boolean) {
+        simulationMode = enabled
+        Log.i(TAG, "Simulation mode set to: $enabled")
+    }
+
+    fun getSipStub(): LocalSipClientStub = sipStub
+
+    fun configureAudioForCall(callId: String): Boolean {
+        return if (simulationMode) {
+            setCallCommunicationMode()
+            setSpeakerphoneOn(true)
+        } else {
+            setCallCommunicationMode()
+            sipStub.startSession(callId)
+        }
+    }
 
     fun setSpeakerphoneOn(on: Boolean): Boolean {
         return try {
+            @Suppress("DEPRECATION")
             audioManager.isSpeakerphoneOn = on
             Log.d(TAG, "Speakerphone set to: $on")
             true
@@ -42,6 +64,7 @@ class AudioRoutingManager(private val context: Context) {
         }
     }
 
+    @Suppress("DEPRECATION")
     fun isSpeakerphoneOn(): Boolean = audioManager.isSpeakerphoneOn
 
     fun setMicrophoneMute(muted: Boolean): Boolean {
@@ -69,7 +92,11 @@ class AudioRoutingManager(private val context: Context) {
     }
 
     fun resetAudioMode(): Boolean {
+        sipStub.stopSession()
         return try {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = false
+            audioManager.isMicrophoneMute = false
             audioManager.mode = AudioManager.MODE_NORMAL
             Log.d(TAG, "Audio mode reset to MODE_NORMAL")
             true
@@ -79,21 +106,22 @@ class AudioRoutingManager(private val context: Context) {
         }
     }
 
-    fun getAudioCapabilities(): Map<String, Any> {
+    fun getAudioCapabilities(
+        sttAvailable: Boolean = true,
+        ttsOfflineAvailable: Boolean = true
+    ): Map<String, Any> {
         return mapOf(
-            "directCellularPcmCaptureSupported" to false, // By Android OS security policy
+            "directCellularPcmCaptureSupported" to false, // Android OS security policy
+            "simulationMode" to simulationMode,
+            "onDeviceSttAvailable" to sttAvailable,
+            "offlineTtsPackAvailable" to ttsOfflineAvailable,
+            "sipBridgeStubReady" to true,
+            "sipSessionActive" to sipStub.isSessionActive,
             "inCommunicationModeSupported" to true,
             "speakerphoneSupported" to true,
             "microphoneMuteSupported" to true,
-            "requiresCallForwardingOrInCommunication" to true,
             "androidVersion" to Build.VERSION.RELEASE,
-            "sdkInt" to Build.VERSION.SDK_INT,
-            "supportedTelephonyPaths" to listOf(
-                "DEFAULT_DIALER_IN_CALL_SERVICE",
-                "CONDITIONAL_CALL_FORWARDING_MMI",
-                "VOIP_IN_COMMUNICATION_LOOPBACK",
-                "INTERACTIVE_CALL_SIMULATOR"
-            )
+            "sdkInt" to Build.VERSION.SDK_INT
         )
     }
 }

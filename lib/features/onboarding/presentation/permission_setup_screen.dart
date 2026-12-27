@@ -21,7 +21,9 @@ class _PermissionSetupScreenState extends ConsumerState<PermissionSetupScreen> {
   bool _hasMic = false;
   bool _hasPhoneState = false;
   bool _hasNotifications = false;
+  bool _isBatteryExempt = false;
   bool _isLoading = true;
+  bool _isRunningSequentialFlow = false;
 
   @override
   void initState() {
@@ -35,6 +37,7 @@ class _PermissionSetupScreenState extends ConsumerState<PermissionSetupScreen> {
 
     final isDefault = await telecom.isDefaultDialer();
     final isScreening = await telecom.isCallScreeningRoleHeld();
+    final isBatteryExempt = await telecom.isIgnoringBatteryOptimizations();
     final micStatus = await Permission.microphone.isGranted;
     final phoneStatus = await Permission.phone.isGranted;
     final notifStatus = await Permission.notification.isGranted;
@@ -43,6 +46,7 @@ class _PermissionSetupScreenState extends ConsumerState<PermissionSetupScreen> {
       setState(() {
         _isDefaultDialer = isDefault;
         _isCallScreening = isScreening;
+        _isBatteryExempt = isBatteryExempt;
         _hasMic = micStatus;
         _hasPhoneState = phoneStatus;
         _hasNotifications = notifStatus;
@@ -67,13 +71,71 @@ class _PermissionSetupScreenState extends ConsumerState<PermissionSetupScreen> {
     }
   }
 
+  Future<void> _requestBatteryOptimization() async {
+    final telecom = ref.read(telecomBridgeServiceProvider);
+    await telecom.requestIgnoreBatteryOptimizations();
+    if (mounted) {
+      _checkPermissions();
+    }
+  }
+
   Future<void> _requestSystemPermissions() async {
-    await [
+    final statuses = await [
       Permission.microphone,
       Permission.phone,
       Permission.notification,
     ].request();
-    _checkPermissions();
+
+    final hasPermanentlyDenied = statuses.values.any((s) => s.isPermanentlyDenied);
+    if (hasPermanentlyDenied && mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppTheme.surface,
+          title: const Text('Permissions Required'),
+          content: const Text(
+            'One or more permissions were permanently denied. Open Android App Settings to allow Microphone, Phone, and Notifications.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                openAppSettings();
+              },
+              child: const Text('Open Settings'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (mounted) {
+      _checkPermissions();
+    }
+  }
+
+  Future<void> _runSequentialSetup() async {
+    if (_isRunningSequentialFlow) return;
+    setState(() => _isRunningSequentialFlow = true);
+
+    final telecom = ref.read(telecomBridgeServiceProvider);
+    await _requestSystemPermissions();
+    if (!mounted) return;
+    if (!_isBatteryExempt) {
+      await telecom.requestIgnoreBatteryOptimizations();
+    }
+    if (!mounted) return;
+    if (!_isCallScreening) {
+      await telecom.requestCallScreeningRole();
+    }
+    if (!mounted) return;
+    if (!_isDefaultDialer) {
+      await telecom.requestDefaultDialer();
+    }
+    if (mounted) {
+      setState(() => _isRunningSequentialFlow = false);
+      _checkPermissions();
+    }
   }
 
   void _finishSetup() async {
@@ -114,6 +176,15 @@ class _PermissionSetupScreenState extends ConsumerState<PermissionSetupScreen> {
                       color: AppTheme.textSecondary,
                       height: 1.4,
                     ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  CustomButton(
+                    text: 'Grant All Permissions Sequentially',
+                    icon: Icons.security_rounded,
+                    width: double.infinity,
+                    isLoading: _isRunningSequentialFlow,
+                    onPressed: _runSequentialSetup,
                   ),
                   const SizedBox(height: 20),
 
@@ -184,6 +255,20 @@ class _PermissionSetupScreenState extends ConsumerState<PermissionSetupScreen> {
                     actionText: _hasNotifications ? 'Granted' : 'Allow',
                     onAction: _hasNotifications ? null : _requestSystemPermissions,
                     color: AppTheme.accentAmber,
+                  ),
+
+                  const SizedBox(height: 14),
+
+                  // Permission Card 6: Battery Optimization Exemption
+                  _buildPermissionCard(
+                    title: 'Battery Optimization Exemption',
+                    subtitle:
+                        'Prevents Android Doze mode from suspending offline speech recognition and InCallService during background calls.',
+                    icon: Icons.battery_charging_full_rounded,
+                    isGranted: _isBatteryExempt,
+                    actionText: _isBatteryExempt ? 'Unrestricted' : 'Allow Unrestricted',
+                    onAction: _isBatteryExempt ? null : _requestBatteryOptimization,
+                    color: AppTheme.accentCyan,
                   ),
 
                   const SizedBox(height: 28),

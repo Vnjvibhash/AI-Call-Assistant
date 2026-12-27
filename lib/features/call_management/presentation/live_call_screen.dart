@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../app/providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/constants/telecom_constants.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../core/utils/phone_utils.dart';
@@ -71,6 +73,7 @@ class _LiveCallScreenState extends ConsumerState<LiveCallScreen>
   @override
   Widget build(BuildContext context) {
     final activeCall = ref.watch(activeCallSessionProvider);
+    final settings = ref.watch(assistantSettingsProvider);
 
     // If call ended or null, navigate back
     if (activeCall == null) {
@@ -116,6 +119,23 @@ class _LiveCallScreenState extends ConsumerState<LiveCallScreen>
           style: GoogleFonts.outfit(fontSize: 17, fontWeight: FontWeight.bold),
         ),
         actions: [
+          if (activeCall.handlingMode == AppConstants.modeLocal)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ActionChip(
+                label: Text(
+                  settings.simulationMode ? 'SIM MIC' : 'LOCAL SIP',
+                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                ),
+                backgroundColor: AppTheme.surfaceLight,
+                side: const BorderSide(color: AppTheme.border),
+                onPressed: () {
+                  ref
+                      .read(assistantSettingsProvider.notifier)
+                      .setSimulationMode(!settings.simulationMode);
+                },
+              ),
+            ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             margin: const EdgeInsets.only(right: 16),

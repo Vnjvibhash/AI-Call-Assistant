@@ -6,7 +6,8 @@ import io.flutter.plugin.common.EventChannel
 
 /**
  * Thread-safe singleton broadcaster bridging native Android Telephony
- * events to Flutter's EventChannel ("in.innovateria.aicallassistant/telecom_events").
+ * and offline AI pipeline events to Flutter's EventChannel
+ * ("in.innovateria.aicallassistant/telecom_events").
  */
 object CallStateBroadcaster : EventChannel.StreamHandler {
 
@@ -82,5 +83,54 @@ object CallStateBroadcaster : EventChannel.StreamHandler {
             "isSpeakerOn" to isSpeakerOn
         )
         sendEvent("AUDIO_ROUTE_CHANGED", data)
+    }
+
+    fun emitTranscriptPartial(callId: String, text: String, language: String) {
+        sendEvent(
+            "TRANSCRIPT_PARTIAL",
+            mapOf(
+                "callId" to callId,
+                "text" to text,
+                "language" to language
+            )
+        )
+    }
+
+    fun emitTranscriptSegment(
+        callId: String,
+        speaker: String,
+        text: String,
+        language: String,
+        intent: String? = null,
+        callbackRequired: Boolean = false
+    ) {
+        sendEvent(
+            "TRANSCRIPT_SEGMENT",
+            mapOf(
+                "callId" to callId,
+                "speaker" to speaker,
+                "text" to text,
+                "language" to language,
+                "intent" to intent,
+                "callbackRequired" to callbackRequired
+            )
+        )
+    }
+
+    fun emitPipelineState(callId: String, pipelineState: String) {
+        sendEvent(
+            "PIPELINE_STATE_CHANGED",
+            mapOf(
+                "callId" to callId,
+                "pipelineState" to pipelineState
+            )
+        )
+    }
+
+    fun emitSimulationModeChanged(enabled: Boolean) {
+        sendEvent(
+            "SIMULATION_MODE_CHANGED",
+            mapOf("simulationMode" to enabled)
+        )
     }
 }

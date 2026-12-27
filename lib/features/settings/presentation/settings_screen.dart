@@ -180,6 +180,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Offline Simulation Mode (Device Mic)',
+                      style: GoogleFonts.outfit(fontSize: 14, fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      settings.simulationMode
+                          ? 'Uses device microphone & speaker for 100% offline call simulation.'
+                          : 'Routes audio via Local SIP/RTP stub (PJSIP bridge) in MODE_IN_COMMUNICATION.',
+                      style: GoogleFonts.inter(fontSize: 12, color: AppTheme.textSecondary),
+                    ),
+                    value: settings.simulationMode,
+                    activeThumbColor: AppTheme.accentCyan,
+                    onChanged: (val) {
+                      ref.read(assistantSettingsProvider.notifier).setSimulationMode(val);
+                    },
+                  ),
+                  const Divider(height: 20, color: AppTheme.border),
                   Text(
                     'Google Gemini API Key',
                     style: GoogleFonts.outfit(fontSize: 13, fontWeight: FontWeight.w600),

@@ -55,6 +55,7 @@ class AssistantSettingsState {
   final bool blockSpamEnabled;
   final double autoAnswerDelaySeconds;
   final String geminiModel;
+  final bool simulationMode;
 
   AssistantSettingsState({
     required this.isEnabled,
@@ -66,6 +67,7 @@ class AssistantSettingsState {
     required this.blockSpamEnabled,
     required this.autoAnswerDelaySeconds,
     required this.geminiModel,
+    required this.simulationMode,
   });
 
   AssistantSettingsState copyWith({
@@ -78,6 +80,7 @@ class AssistantSettingsState {
     bool? blockSpamEnabled,
     double? autoAnswerDelaySeconds,
     String? geminiModel,
+    bool? simulationMode,
   }) {
     return AssistantSettingsState(
       isEnabled: isEnabled ?? this.isEnabled,
@@ -89,6 +92,7 @@ class AssistantSettingsState {
       blockSpamEnabled: blockSpamEnabled ?? this.blockSpamEnabled,
       autoAnswerDelaySeconds: autoAnswerDelaySeconds ?? this.autoAnswerDelaySeconds,
       geminiModel: geminiModel ?? this.geminiModel,
+      simulationMode: simulationMode ?? this.simulationMode,
     );
   }
 }
@@ -98,7 +102,9 @@ class AssistantSettingsNotifier extends StateNotifier<AssistantSettingsState> {
   final TelecomBridgeService _telecom;
 
   AssistantSettingsNotifier(this._storage, this._telecom)
-      : super(_readFromStorage(_storage));
+      : super(_readFromStorage(_storage)) {
+    _telecom.setSimulationMode(state.simulationMode);
+  }
 
   static AssistantSettingsState _readFromStorage(SecureStorageService storage) {
     return AssistantSettingsState(
@@ -111,11 +117,13 @@ class AssistantSettingsNotifier extends StateNotifier<AssistantSettingsState> {
       blockSpamEnabled: storage.isBlockSpamEnabled(),
       autoAnswerDelaySeconds: storage.getAutoAnswerDelaySeconds(),
       geminiModel: storage.getGeminiModel(),
+      simulationMode: storage.isSimulationModeEnabled(),
     );
   }
 
   Future<void> reloadFromStorage() async {
     state = _readFromStorage(_storage);
+    await _telecom.setSimulationMode(state.simulationMode);
     await _telecom.setCallScreeningConfig(
       blockSpamEnabled: state.blockSpamEnabled,
       autoSilenceUnknown: false,
@@ -177,6 +185,12 @@ class AssistantSettingsNotifier extends StateNotifier<AssistantSettingsState> {
   Future<void> setGeminiModel(String model) async {
     state = state.copyWith(geminiModel: model);
     await _storage.setGeminiModel(model);
+  }
+
+  Future<void> setSimulationMode(bool enabled) async {
+    state = state.copyWith(simulationMode: enabled);
+    await _storage.setSimulationModeEnabled(enabled);
+    await _telecom.setSimulationMode(enabled);
   }
 }
 

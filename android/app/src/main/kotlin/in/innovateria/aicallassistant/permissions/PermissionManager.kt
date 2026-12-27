@@ -5,7 +5,10 @@ import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
 
@@ -14,9 +17,11 @@ class PermissionManager(private val context: Context) {
     companion object {
         const val REQUEST_CODE_DEFAULT_DIALER = 2001
         const val REQUEST_CODE_CALL_SCREENING = 2002
+        const val REQUEST_CODE_BATTERY_OPTIMIZATION = 2003
     }
 
     private val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
 
     fun isDefaultDialer(): Boolean {
         val defaultPackage = telecomManager.defaultDialerPackage
@@ -68,11 +73,31 @@ class PermissionManager(private val context: Context) {
         return false
     }
 
+    fun isIgnoringBatteryOptimizations(): Boolean {
+        return powerManager.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    fun requestIgnoreBatteryOptimizations(activity: Activity): Boolean {
+        if (isIgnoringBatteryOptimizations()) return false
+        return try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:${context.packageName}")
+            }
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, REQUEST_CODE_BATTERY_OPTIMIZATION)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun getPermissionStatus(): Map<String, Boolean> {
         val permissions = mutableMapOf<String, Boolean>()
         permissions["isDefaultDialer"] = isDefaultDialer()
         permissions["isCallScreeningHeld"] = isCallScreeningRoleHeld()
+        permissions["ignoringBatteryOptimizations"] = isIgnoringBatteryOptimizations()
         permissions["readPhoneState"] = ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        permissions["answerPhoneCalls"] = ContextCompat.checkSelfPermission(context, android.Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
         permissions["readCallLog"] = ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
         permissions["recordAudio"] = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         permissions["readContacts"] = ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED

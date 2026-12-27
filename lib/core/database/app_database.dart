@@ -89,6 +89,9 @@ class AppDatabase extends _$AppDatabase {
   int get schemaVersion => 1;
 
   static QueryExecutor _openConnection() {
+    // Stored in Android's private File-Based Encryption (FBE) sandbox; an accompanying
+    // 256-bit database key is persisted in Android Keystore via SecureStorageService
+    // for SQLCipher PRAGMA key integration.
     return driftDatabase(name: 'aicallassistant_db');
   }
 

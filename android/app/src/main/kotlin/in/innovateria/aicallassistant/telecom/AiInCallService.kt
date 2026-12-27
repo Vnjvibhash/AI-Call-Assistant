@@ -2,9 +2,11 @@ package `in`.innovateria.aicallassistant.telecom
 
 import android.os.Build
 import android.telecom.Call
+import android.telecom.CallAudioState
 import android.telecom.InCallService
 import android.telecom.VideoProfile
 import android.util.Log
+import `in`.innovateria.aicallassistant.services.CallMonitorService
 import java.util.UUID
 
 /**
@@ -86,6 +88,28 @@ class AiInCallService : InCallService() {
                 false
             }
         }
+
+        fun setSpeakerAudioRoute(speakerOn: Boolean): Boolean {
+            val service = instance ?: return false
+            return try {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    @Suppress("DEPRECATION")
+                    val route = if (speakerOn) {
+                        CallAudioState.ROUTE_SPEAKER
+                    } else {
+                        CallAudioState.ROUTE_WIRED_OR_EARPIECE
+                    }
+                    @Suppress("DEPRECATION")
+                    service.setAudioRoute(route)
+                    true
+                } else {
+                    false
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "InCallService audio route change skipped", e)
+                false
+            }
+        }
     }
 
     private val callCallbacks = mutableMapOf<Call, Call.Callback>()
@@ -138,6 +162,14 @@ class AiInCallService : InCallService() {
             callerName = callerName,
             isScreened = false
         )
+
+        CallMonitorService.updateCallStatus(
+            context = applicationContext,
+            title = "Incoming Call: $callerName",
+            statusText = "$phoneNumber • AI Assistant Ready",
+            isInCall = true,
+            isRinging = call.state == Call.STATE_RINGING
+        )
     }
 
     override fun onCallRemoved(call: Call) {
@@ -159,6 +191,9 @@ class AiInCallService : InCallService() {
             durationSeconds = duration,
             reason = "Call disconnected"
         )
+        if (activeCalls.isEmpty()) {
+            CallMonitorService.resetToStandbyOrStop(applicationContext)
+        }
         Log.i(TAG, "onCallRemoved: callId=$callId, duration=${duration}s")
     }
 

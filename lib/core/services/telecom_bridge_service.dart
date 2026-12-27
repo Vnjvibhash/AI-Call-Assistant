@@ -160,6 +160,165 @@ class TelecomBridgeService {
     }
   }
 
+  Future<bool> isIgnoringBatteryOptimizations() async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodIsIgnoringBatteryOptimizations,
+      );
+      return res ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> requestIgnoreBatteryOptimizations() async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodRequestIgnoreBatteryOptimizations,
+      );
+      return res ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> setSimulationMode(bool enabled) async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodSetSimulationMode,
+        {'enabled': enabled},
+      );
+      return res ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> getSimulationMode() async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodGetSimulationMode,
+      );
+      return res ?? true;
+    } on PlatformException {
+      return true;
+    } on MissingPluginException {
+      return true;
+    }
+  }
+
+  Future<bool> startLocalCallPipeline({
+    required String callId,
+    required String callerName,
+    required String language,
+    required String ownerName,
+    required String greeting,
+  }) async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodStartLocalCallPipeline,
+        {
+          'callId': callId,
+          'callerName': callerName,
+          'language': language,
+          'ownerName': ownerName,
+          'greeting': greeting,
+        },
+      );
+      return res ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> stopLocalCallPipeline() async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodStopLocalCallPipeline,
+      );
+      return res ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> startLocalListening() async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodStartLocalListening,
+      );
+      return res ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> stopLocalListening() async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodStopLocalListening,
+      );
+      return res ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> submitSimulatedCallerSpeech(String text) async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodSubmitSimulatedCallerSpeech,
+        {'text': text},
+      );
+      return res ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> speakLocalText(String text, String language) async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodSpeakLocalText,
+        {'text': text, 'language': language},
+      );
+      return res ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  Future<bool> stopLocalTts() async {
+    try {
+      final res = await _methodChannel.invokeMethod<bool>(
+        TelecomConstants.methodStopLocalTts,
+      );
+      return res ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   Future<bool> setCallScreeningConfig({
     required bool blockSpamEnabled,
     required bool autoSilenceUnknown,

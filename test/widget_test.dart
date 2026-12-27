@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,8 +50,18 @@ class _FakeSpeechService extends SpeechService {
 }
 
 class _FakeTelecomBridgeService extends TelecomBridgeService {
+  final StreamController<Map<String, dynamic>> _controller =
+      StreamController<Map<String, dynamic>>.broadcast();
+  bool nativePipelineAvailable = false;
+  bool lastSimulationMode = true;
+  final List<String> submittedSpeeches = [];
+
+  void emitEvent(String type, Map<String, dynamic> data) {
+    _controller.add({'type': type, 'data': data});
+  }
+
   @override
-  Stream<Map<String, dynamic>> get callEvents => const Stream.empty();
+  Stream<Map<String, dynamic>> get callEvents => _controller.stream;
 
   @override
   Future<bool> answerCall({String? callId}) async => true;
@@ -65,11 +76,41 @@ class _FakeTelecomBridgeService extends TelecomBridgeService {
   Future<bool> stopCallMonitorService() async => true;
 
   @override
+  Future<bool> setSimulationMode(bool enabled) async {
+    lastSimulationMode = enabled;
+    return true;
+  }
+
+  @override
+  Future<bool> startLocalCallPipeline({
+    required String callId,
+    required String callerName,
+    required String language,
+    required String ownerName,
+    required String greeting,
+  }) async {
+    return nativePipelineAvailable;
+  }
+
+  @override
+  Future<bool> stopLocalCallPipeline() async => true;
+
+  @override
+  Future<bool> submitSimulatedCallerSpeech(String text) async {
+    submittedSpeeches.add(text);
+    return true;
+  }
+
+  @override
   Future<bool> setCallScreeningConfig({
     required bool blockSpamEnabled,
     required bool autoSilenceUnknown,
   }) async =>
       true;
+
+  void dispose() {
+    _controller.close();
+  }
 }
 
 void main() {
@@ -174,10 +215,12 @@ void main() {
       await storage.setUserDisplayName('Priya');
       await storage.setBlockSpamEnabled(false);
       await storage.setAutoAnswerDelaySeconds(4.0);
+      await storage.setSimulationModeEnabled(false);
 
       expect(storage.getUserDisplayName(), 'Priya');
       expect(storage.isBlockSpamEnabled(), false);
       expect(storage.getAutoAnswerDelaySeconds(), 4.0);
+      expect(storage.isSimulationModeEnabled(), false);
       expect(storage.getGreetingMessage(AppConstants.langEnglish).contains('Priya'), true);
     });
   });
@@ -290,6 +333,64 @@ void main() {
       final saved = await db.getCallById('incall_uuid_1');
       expect(saved, isNotNull);
       expect(saved!.status, TelecomConstants.statusMissed);
+    });
+
+    test('streams native offline pipeline transcript and state events into CallSessionModel', () async {
+      SharedPreferences.setMockInitialValues({'ai_mode': 'local'});
+      final prefs = await SharedPreferences.getInstance();
+      final storage = SecureStorageService(const FlutterSecureStorage(), prefs);
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final fakeTts = _FakeTtsService();
+      final fakeSpeech = _FakeSpeechService();
+      final fakeTelecom = _FakeTelecomBridgeService()..nativePipelineAvailable = true;
+
+      final container = ProviderContainer(
+        overrides: [
+          secureStorageServiceProvider.overrideWithValue(storage),
+          databaseProvider.overrideWithValue(db),
+          ttsServiceProvider.overrideWithValue(fakeTts),
+          speechServiceProvider.overrideWithValue(fakeSpeech),
+          telecomBridgeServiceProvider.overrideWithValue(fakeTelecom),
+        ],
+      );
+      addTearDown(() async {
+        fakeTelecom.dispose();
+        container.dispose();
+        await db.close();
+      });
+
+      final controller = container.read(activeCallSessionProvider.notifier);
+      controller.startIncomingCall(
+        callId: 'native_pipe_1',
+        phoneNumber: '+919876543210',
+        callerName: 'Vikram',
+        autoAnswer: false,
+      );
+      await controller.answerWithAi();
+
+      fakeTelecom.emitEvent(TelecomConstants.eventPipelineStateChanged, {
+        'callId': 'native_pipe_1',
+        'pipelineState': 'LISTENING',
+      });
+      fakeTelecom.emitEvent(TelecomConstants.eventTranscriptPartial, {
+        'callId': 'native_pipe_1',
+        'text': 'Please call me',
+      });
+      fakeTelecom.emitEvent(TelecomConstants.eventTranscriptSegment, {
+        'callId': 'native_pipe_1',
+        'speaker': 'caller',
+        'text': 'Please call me back',
+        'language': 'en',
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      final session = container.read(activeCallSessionProvider);
+      expect(session, isNotNull);
+      expect(session!.segments.length, 1);
+      expect(session.segments.first.text, 'Please call me back');
+      expect(fakeTts.spokenTexts, isEmpty); // Native Kotlin LocalTtsEngine handled speech
+
+      await controller.endCurrentCall();
     });
   });
 

@@ -6,13 +6,23 @@
     <em>Intelligent Call Answering • Hindi & English Voice • Real-Time Transcription • Gemini AI Summaries • Local & Cloud Modes</em>
   </p>
 
-  [![Flutter](https://img.shields.io/badge/Flutter-3.38-blue.svg?logo=flutter)](https://flutter.dev)
+  [![Flutter](https://img.shields.io/badge/Flutter-3.47-blue.svg?logo=flutter)](https://flutter.dev)
   [![Kotlin](https://img.shields.io/badge/Kotlin-Android_Telecom-purple.svg?logo=kotlin)](https://kotlinlang.org)
-  [![Riverpod](https://img.shields.io/badge/State-Riverpod_2.5-00D4B2.svg)](https://riverpod.dev)
+  [![Riverpod](https://img.shields.io/badge/State-Riverpod_2.6-00D4B2.svg)](https://riverpod.dev)
   [![Drift](https://img.shields.io/badge/Database-Drift_SQLite-green.svg)](https://drift.simonbinder.eu)
   [![Gemini](https://img.shields.io/badge/AI-Google_Gemini_Flash-orange.svg?logo=google)](https://ai.google.dev)
   [![Platform](https://img.shields.io/badge/Platform-Android_API_26+-brightgreen.svg?logo=android)](https://android.com)
+  [![Release](https://img.shields.io/badge/Release-v1.2.0-success.svg)](https://github.com/Vnjvibhash/AI-Call-Assistant/releases/tag/v1.2.0)
 </div>
+
+---
+
+## 📦 Download & Install (Android APK)
+
+- **Latest Release (`v1.2.0+3`):** [Download `app-release.apk`](https://github.com/Vnjvibhash/AI-Call-Assistant/releases/download/v1.2.0/app-release.apk)
+- **All GitHub Releases:** [View Releases Page](https://github.com/Vnjvibhash/AI-Call-Assistant/releases/latest)
+
+> **Install Instructions:** Download `app-release.apk` on Android 8.0+ (API 26+), allow installation from unknown sources if prompted, and complete the sequential permissions wizard (Phone, Microphone, Notifications, Battery Optimization Exemption, Call Screening, and Default Phone App).
 
 ---
 
@@ -98,10 +108,14 @@ On Android 10+ (API 29+), SELinux policies prevent ordinary non-system applicati
    The active call session, live transcript, and summary stream into this mobile application in real time via secure WebSockets.
 
 ### Native Android Modules Included in this Project
-- **`AiInCallService.kt`**: Full Android Telecom `InCallService` integration for default dialer scenarios.
+- **`AiInCallService.kt`**: Full Android Telecom `InCallService` integration for default dialer scenarios with per-call UUID tracking.
 - **`AiCallScreeningService.kt`**: Android `CallScreeningService` for silent background spam evaluation before ringing.
-- **`TelecomBridge.kt`**: High-performance `MethodChannel` and `EventChannel` communicating telephony states to Flutter.
-- **`CallMonitorService.kt`**: Foreground notification service keeping the assistant active and accessible.
+- **`LocalSttEngine.kt`**: 100% offline speech-to-text using Android's on-device `SpeechRecognizer` (`EXTRA_PREFER_OFFLINE`), with `whisper.cpp` JNI hook points.
+- **`LocalAiEngine.kt`**: Pluggable on-device LLM reasoning facade (`LocalLlmBackend` for `MLC LLM` / `qwen.cpp`) backed by an offline Hindi/Hinglish/English intent classifier.
+- **`LocalTtsEngine.kt`**: Offline Android `TextToSpeech` engine selecting offline Hindi (`hi-IN`) & English (`en-IN`) voices with utterance completion callbacks.
+- **`LocalCallPipeline.kt` & `LocalSipClientStub.kt`**: Native offline call conversation loop with Simulation Mode (mic/speaker) and PJSIP-ready local SIP stub.
+- **`TelecomBridge.kt`**: High-performance `MethodChannel` and `EventChannel` communicating telephony states and live transcripts to Flutter.
+- **`CallMonitorService.kt`**: Foreground notification service (`phoneCall|specialUse` with full-screen incoming call alert) keeping the assistant active.
 - **`Interactive Simulation Studio`**: End-to-end local test bench allowing full conversational verification with speech recognition and voice synthesis without requiring cellular minutes.
 
 ---
@@ -133,20 +147,24 @@ lib/
     └── widgets/              # GlassCard, StatusBadge, WaveAnimation, CustomButton
 
 android/app/src/main/kotlin/in/innovateria/aicallassistant/
-├── MainActivity.kt           # Binds TelecomBridge with Flutter engine lifecycle
+├── MainActivity.kt              # Binds TelecomBridge with Flutter engine lifecycle
 ├── telecom/
-│   ├── AiInCallService.kt    # Android InCallService for answering calls
+│   ├── AiInCallService.kt       # Android InCallService for answering calls
 │   ├── AiCallScreeningService.kt # Android CallScreeningService for spam filtering
-│   ├── CallStateBroadcaster.kt # Thread-safe EventChannel stream broadcaster
-│   └── TelecomBridge.kt      # MethodChannel dispatcher
+│   ├── CallStateBroadcaster.kt  # Thread-safe EventChannel stream broadcaster
+│   ├── LocalCallPipeline.kt     # 100% offline STT -> AI -> TTS call pipeline
+│   └── TelecomBridge.kt         # MethodChannel dispatcher
 ├── services/
-│   └── CallMonitorService.kt # Foreground notification service
+│   └── CallMonitorService.kt    # Foreground notification service (phoneCall|specialUse)
 ├── ai/
-│   └── LocalAiEngine.kt      # Offline rule and intent classifier
+│   └── LocalAiEngine.kt         # Offline rule/intent classifier + MLC/qwen.cpp stub
 ├── audio/
-│   └── AudioRoutingManager.kt # AudioManager audio focus & hardware diagnostics
+│   ├── AudioRoutingManager.kt   # AudioManager routing & Simulation Mode toggle
+│   ├── LocalSipClientStub.kt    # PJSIP local SIP/RTP audio bridge stub
+│   ├── LocalSttEngine.kt        # Offline SpeechRecognizer + whisper.cpp hook
+│   └── LocalTtsEngine.kt        # Offline Android TextToSpeech voice engine
 └── permissions/
-    └── PermissionManager.kt  # RoleManager and system dialer permission handlers
+    └── PermissionManager.kt     # RoleManager, dialer & battery optimization handlers
 ```
 
 ---
